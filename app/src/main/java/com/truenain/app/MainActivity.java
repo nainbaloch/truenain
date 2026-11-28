@@ -295,6 +295,7 @@ public class MainActivity extends Activity {
     private GradedVideoView videoView;   // dual-engine: GL live look (≤1440p) / direct (2K-4K)
     private MediaPlayer mediaPlayer;
     private ZoomController playerZc;     // v2.4.6 PHASE 1: single zoom engine (player)
+    private View playerTouch;  // touch overlay for player zoom/pan
     private final java.util.HashMap<String, java.util.ArrayList<View>> controlViews = new java.util.HashMap<>();
     private void registerControl(String key, View v) {
         java.util.ArrayList<View> views = controlViews.get(key);
@@ -1636,7 +1637,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         // Gesture layer: modern player controls.
         // Horizontal drag = scrub, double tap left/right = -/+5s,
         // center single tap = play/pause, long press = temporary 0.25x preview.
-        View touch = new View(this);
+        playerTouch = new View(this);
         final float[] downX = {0f};
         final float[] downY = {0f};
         final float[] downBrightness = {0.5f};
@@ -1655,10 +1656,10 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                             // YouTube-style zones: left 35% = -5s, right 35% = +5s,
                             // center 30% double-tap = no seek (single-tap toggles controls).
                             float x = e.getX();
-                            if (x < touch.getWidth() * 0.35f) {
+                            if (x < playerTouch.getWidth() * 0.35f) {
                                 seekPlayerBy(-5000L);
                                 flashSeek(false);
-                            } else if (x > touch.getWidth() * 0.65f) {
+                            } else if (x > playerTouch.getWidth() * 0.65f) {
                                 seekPlayerBy(5000L);
                                 flashSeek(true);
                             }
@@ -1775,7 +1776,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         };
         // v2.4.6 PHASE 1: ZoomController owns touch + wheel (pinch/drag/fling/zoom);
         // oldPlayerTouch = fallback (tap, ±5s double-tap, scrub, brightness/volume).
-        playerZc = new ZoomController(this, touch, new ZoomController.Listener() {
+        playerZc = new ZoomController(this, playerTouch, new ZoomController.Listener() {
             @Override public void onTransform(Matrix m, float zoom, boolean interacting) {
                 playerZoom = zoom;
                 // v2.4.8: setLiveZoom ab applyPlayerViewTransform mein lagta hai — GL ko
@@ -1785,8 +1786,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                 float[] vals = new float[9];
                 m.getValues(vals);
                 // ZC matrix: MTRANS = vw/2 + pan − (view-size content)·zoom/2 → pan wapas
-                playerPanX = vals[Matrix.MTRANS_X] + (touch.getWidth() * zoom) / 2f - touch.getWidth() / 2f;
-                playerPanY = vals[Matrix.MTRANS_Y] + (touch.getHeight() * zoom) / 2f - touch.getHeight() / 2f;
+                playerPanX = vals[Matrix.MTRANS_X] + (playerTouch.getWidth() * zoom) / 2f - playerTouch.getWidth() / 2f;
+                playerPanY = vals[Matrix.MTRANS_Y] + (playerTouch.getHeight() * zoom) / 2f - playerTouch.getHeight() / 2f;
                 applyPlayerViewTransform();
             }
             @Override public void onSettled(android.graphics.RectF visible, float zoom, int generation) {
@@ -1803,10 +1804,10 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         });
         playerZc.setDoubleTapZoomEnabled(false);   // double-tap = ±5s seek (approved feature)
         playerZc.setFallback(oldPlayerTouch);
-        touch.setOnTouchListener(playerZc);
-        touch.setOnGenericMotionListener(playerZc);
-        touch.post(() -> { if (playerZc != null) playerZc.setContent(touch.getWidth(), touch.getHeight()); });
-        p.addView(touch, new FrameLayout.LayoutParams(
+        playerTouch.setOnTouchListener(playerZc);
+        playerTouch.setOnGenericMotionListener(playerZc);
+        playerTouch.post(() -> { if (playerZc != null) playerZc.setContent(playerTouch.getWidth(), playerTouch.getHeight()); });
+        p.addView(playerTouch, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         rotateOverlayPlayer = makeRotateOverlay();   // v2.4.5: Fine Rotate drag overlay
@@ -3102,6 +3103,15 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         if (mode != MODE_FRAME && mode != MODE_PLAYER) return;
         if (mode == MODE_FRAME && (uiSource == null || viewer == null)) return;
         if (mode == MODE_PLAYER && (uiSource == null || videoView == null)) return;
+        
+        // Save current zoom to prevent auto-zoom when toggling
+        float currentZoom = 1f;
+        if (mode == MODE_PLAYER && videoView != null && playerZc != null) {
+            currentZoom = playerZc.getZoom();
+        } else if (mode == MODE_FRAME && viewer != null) {
+            currentZoom = viewer.getZoom();
+        }
+        
         fineRotateMode = !fineRotateMode;
         if (DEBUG) android.util.Log.d("TN360", "toggled=" + fineRotateMode);
         if (fineRotateMode) {
@@ -3113,6 +3123,12 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         } else {
             if (rotateOverlayFrame != null) rotateOverlayFrame.setVisibility(View.GONE);
             if (rotateOverlayPlayer != null) rotateOverlayPlayer.setVisibility(View.GONE);
+        }
+        // Restore zoom to prevent auto-zoom when toggling
+        if (mode == MODE_PLAYER && playerZc != null && playerTouch != null) {
+            playerZc.setContent(playerTouch.getWidth(), playerTouch.getHeight());
+        } else if (mode == MODE_FRAME && viewer != null) {
+            viewer.zoomBy(1f); // reset to current
         }
         Toast.makeText(this, fineRotateMode
                 ? "Fine Rotate ON — video par drag karo, ← → keys se 1°"

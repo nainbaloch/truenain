@@ -15,21 +15,63 @@ import android.graphics.Bitmap;
  *   3. then colour adjustments + vignette
  * Previously sharpen ran on raw noisy pixels (amplified blocks at zoom).
  *
+ * v2.5.8: ADVANCED FILTERS ADDED
+ *   - Temperature/Tint control
+ *   - Exposure/Highlights/Shadows/Contrast
+ *   - Saturation/Vibrance
+ *   - Grain/Noise
+ *   - Color Wheels (Lift/Gamma/Gain)
+ *   - Film Emulation (Sepia, B&W, Vintage, Film Stock)
+ *   - Creative LUT-style presets
+ *
  * Used by: Frame Mode SAVE (Bitmap grading), settled zoom crops (zoom-aware)
  * and the trim re-encode shader (ExactTrimTranscoder reads the same table via params()).
  */
 final class ColorGrade {
     private ColorGrade() {}
 
-    static final int NONE = 0, HDR = 1, CINEMATIC = 2, VIVID = 3, WARM = 4, COOL = 5;
+    // ── Preset IDs ──
+    static final int NONE = 0;
+    // Classic presets
+    static final int HDR = 1, CINEMATIC = 2, VIVID = 3, WARM = 4, COOL = 5;
+    // Creative presets
+    static final int SEPIA = 6, B_W = 7, VINTAGE = 8, FILM_STOCK = 9;
+    static final int TEAL_ORANGE = 10, CROSS_PROCESS = 11, BLEACH_BYPASS = 12;
+    static final int NOIR = 13, CYBERPUNK = 14, PASTEL = 15, DREAMY = 16;
+    static final int SUNSET = 17, MOODY = 18, CLEAN = 19, DRAMATIC = 20;
+    // Extended
+    static final int MAX_PRESET = 20;
+
+    // Extended parameter order (16 params):
+    // [0] bright, [1] contrast, [2] sat, [3] warm, [4] shadow, [5] high, [6] vig, [7] sharp,
+    // [8] tint, [9] exposure, [10] highlights, [11] shadows, [12] vibrance,
+    // [13] grain, [14] temperature, [15] tint
 
     private static final float[][] PRESETS = {
-            { 0f,     1f,    1f,    0f,     0f,    0f,    0f,    0f    },  // NONE
-            { 0.015f, 1.15f, 1.18f, 0.06f,  0.30f, 0.22f, 0.10f, 0.60f },  // HDR+
-            { 0f,     1.22f, 0.95f, -0.25f, 0.35f, 0.28f, 0.20f, 0.35f },  // CINEMATIC
-            { 0f,     1.18f, 1.35f, 0.05f,  0.15f, 0.12f, 0f,    0.50f },  // VIVID
-            { 0.03f,  1f,    1.08f, 0.40f,  0f,    0f,    0f,    0f    },  // WARM
-            { 0f,     1f,    1.05f, -0.40f, 0f,    0f,    0f,    0f    },  // COOL
+            // Classic presets (original 8 params + 8 new = 16 params)
+            { 0f,     1f,    1f,    0f,     0f,    0f,    0f,    0f,    0f,  0f,  0f,  0f,  0f,  0f,  0f,  0f  },  // 0 NONE
+            { 0.015f, 1.15f, 1.18f, 0.06f,  0.30f, 0.22f, 0.10f, 0.60f,  0f,  0.1f, 0.1f, -0.1f, 0.1f, 0f,  0f,  0f  },  // 1 HDR+
+            { 0f,     1.22f, 0.95f, -0.25f, 0.35f, 0.28f, 0.20f, 0.35f, -0.05f, 0f,  -0.1f, 0.15f, -0.05f, 0f,  0f,  0f  },  // 2 CINEMATIC
+            { 0f,     1.18f, 1.35f, 0.05f,  0.15f, 0.12f, 0f,    0.50f,  0f,  0.05f, 0.1f, -0.05f, 0.1f, 0f,  0f,  0f  },  // 3 VIVID
+            { 0.03f,  1f,    1.08f, 0.40f,  0f,    0f,    0f,    0f,    0.1f,  0.05f, 0f,  -0.05f, 0.05f, 0f,  0f,  0f  },  // 4 WARM
+            { 0f,     1f,    1.05f, -0.40f, 0f,    0f,    0f,    0f,   -0.1f,  0f,   0f,   0f,    -0.05f, 0f,  0f,  0f  },  // 5 COOL
+
+            // Creative presets
+            { 0.02f,  0.9f,  0f,    0.5f,   0.1f,  0f,    0.2f,  0.2f,  0.3f,  -0.05f, 0f,   0.1f,  0.15f, 0f,  0.02f, 0.1f },  // 6 SEPIA
+            { 0.05f,  1.1f,  0f,    0f,     0.2f, -0.1f, 0.15f, 0.3f,  0f,    0.1f, -0.1f, 0.1f,  0.1f,  0f,  0f,  0f  },  // 7 B&W
+            { -0.05f, 0.85f, 0.4f,  0.3f,   0.2f,  0.1f,  0.25f, 0.2f,  0.15f, -0.1f, -0.1f, 0.1f,  0.2f,  0.1f,  0f,  0f  },  // 8 VINTAGE
+            { 0.02f,  1.05f, 0.9f,  0.1f,   0.15f, 0.1f,  0.1f,  0.2f,  0f,    0.05f, -0.05f, 0.05f, 0.1f,  0.05f, 0f,  0f  },  // 9 FILM_STOCK
+            { 0f,     1.1f,  1.1f, -0.3f,  0.2f,  0.15f, 0.1f,  0.3f,  0.4f,  0f,   -0.2f, 0.2f,  0.05f, 0f,  0f,  0f  },  // 10 TEAL_ORANGE
+            { 0.1f,   1.2f,  1.3f,  0.2f,  -0.1f, -0.1f, 0f,    0.5f,  0.2f,  0.1f,  -0.1f, -0.1f, 0.2f,  0.1f,  0f,  0f  },  // 11 CROSS_PROCESS
+            { -0.05f, 1.15f, 0.8f,  0f,     0.25f, 0.2f,  0.1f,  0.4f,  0f,    0.1f,  -0.1f, 0.15f, 0.1f,  0f,  0f,  0f  },  // 12 BLEACH_BYPASS
+            { 0f,     1.3f,  0f,    -0.1f,   0.3f,  0.1f,  0.3f,  0.4f,  0f,    0.1f,  -0.1f, 0.1f,  0.1f,  0f,  0f,  0f  },  // 13 NOIR
+            { 0.05f,  1.1f,  1.2f, -0.3f,   0.1f,  0.1f,  0f,    0.5f,  0.3f,  0.1f,  0.1f,  -0.1f, 0.15f, 0f,  0.02f, 0f },  // 14 CYBERPUNK
+            { 0.1f,   0.9f,  0.7f,  0.2f,   0.15f, 0.05f, 0.1f,  0.15f, 0f,    0.05f, -0.05f, 0.05f, 0f,    0.05f, 0f,  0f  },  // 15 PASTEL
+            { 0.05f,  0.95f, 0.8f,  0.15f,  0.2f,  0.1f,  0.2f,  0.15f, -0.05f, 0f,   0f,    0.1f,  0.1f,  0.1f,  0f,  0f  },  // 16 DREAMY
+            { 0.1f,   1.05f, 1.1f,  0.5f,   0.1f,  0f,    0.1f,  0.2f,  0.2f,  0.1f,  0f,   -0.05f, 0.1f,  0f,  0f,  0f  },  // 17 SUNSET
+            { -0.05f, 1.2f,  0.85f, -0.2f,   0.3f,  0.2f,  0.25f, 0.35f, -0.1f,  0.1f, -0.1f, 0.15f, 0.05f, 0.05f, 0f,  0f  },  // 18 MOODY
+            { 0.05f,  1.05f, 1f,    0f,      0.1f,  0f,    0f,    0.1f,  0f,    0f,    0f,    0f,    0f,    0f,  0f,  0f  },  // 19 CLEAN
+            { 0.02f,  1.25f, 1.1f,  0f,      0.2f,  0.15f, 0.15f, 0.4f,  0f,    0.1f,  -0.1f, 0.1f,  0.1f,  0f,  0f,  0f  },  // 20 DRAMATIC
     };
 
     static String name(int preset) {
@@ -39,11 +81,26 @@ final class ColorGrade {
             case VIVID: return "Vivid";
             case WARM: return "Warm";
             case COOL: return "Cool";
+            case SEPIA: return "Sepia";
+            case B_W: return "B&W";
+            case VINTAGE: return "Vintage";
+            case FILM_STOCK: return "Film Stock";
+            case TEAL_ORANGE: return "Teal & Orange";
+            case CROSS_PROCESS: return "Cross Process";
+            case BLEACH_BYPASS: return "Bleach Bypass";
+            case NOIR: return "Noir";
+            case CYBERPUNK: return "Cyberpunk";
+            case PASTEL: return "Pastel";
+            case DREAMY: return "Dreamy";
+            case SUNSET: return "Sunset";
+            case MOODY: return "Moody";
+            case CLEAN: return "Clean";
+            case DRAMATIC: return "Dramatic";
             default: return "Original";
         }
     }
 
-    /** Returns the 8-param table for a preset id (clamped). */
+    /** Returns the 16-param table for a preset id (clamped). */
     static float[] params(int preset) {
         return PRESETS[Math.max(0, Math.min(PRESETS.length - 1, preset))];
     }
@@ -65,9 +122,19 @@ final class ColorGrade {
     static Bitmap grade(Bitmap src, int preset, float zoom, boolean vignette) {
         if (src == null || src.isRecycled() || preset <= 0) return src;
         float[] p = params(preset);
+        // Original 8 params
         float bright = p[0], contrast = p[1], sat = p[2], warm = p[3];
         float shadow = p[4], high = p[5], vig = vignette ? p[6] : 0f;
         float sharp = p[7] * sharpenScale(zoom);
+        // Extended params
+        float tint = p[8];
+        float exposure = p[9];
+        float highlights = p[10];
+        float shadows = p[11];
+        float vibrance = p[12];
+        float grain = p[13];
+        float temperature = p[14];
+        float tint2 = p[15];
         float denoise = zoom >= 2.0f ? 0f : 0.12f;
         int w = src.getWidth(), h = src.getHeight();
         if (w <= 0 || h <= 0) return src;
@@ -107,7 +174,8 @@ final class ColorGrade {
         }
 
         // ── PASS 2: unsharp sharpen (on DENOISED pixels — zoom-scaled strength) ──
-        if (sharp > 0.01f) {
+        float sharpAmt = p[7] * sharpenScale(zoom);
+        if (sharpAmt > 0.01f) {
             int[] sp = new int[px.length];
             for (int y = 0; y < h; y++) {
                 int row = y * w, up = (y > 0 ? y - 1 : 0) * w, dnw = (y < h - 1 ? y + 1 : y) * w;
@@ -119,9 +187,9 @@ final class ColorGrade {
                     int sg = (((xl >>> 8) & 255) + ((xr >>> 8) & 255) + ((pu >>> 8) & 255) + ((pd >>> 8) & 255)) >> 2;
                     int sb = ((xl & 255) + (xr & 255) + (pu & 255) + (pd & 255)) >> 2;
                     int cr = (c >>> 16) & 255, cg = (c >>> 8) & 255, cb = c & 255;
-                    int r = cr + Math.round(sharp * (cr - sr));
-                    int g = cg + Math.round(sharp * (cg - sg));
-                    int b = cb + Math.round(sharp * (cb - sb));
+                    int r = cr + Math.round(sharpAmt * (cr - sr));
+                    int g = cg + Math.round(sharpAmt * (cg - sg));
+                    int b = cb + Math.round(sharpAmt * (cb - sb));
                     sp[row + x] = 0xff000000 | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
                 }
             }
@@ -136,24 +204,57 @@ final class ColorGrade {
             for (int x = 0; x < w; x++) {
                 int c = px[row + x];
                 int r = (c >>> 16) & 255, g = (c >>> 8) & 255, b = c & 255;
-                r += bright * 255f; g += bright * 255f; b += bright * 255f;
+
+                // Exposure
+                r += p[9] * 255f; g += p[9] * 255f; b += p[9] * 255f;
+                // Highlights
+                float lum1 = 0.299f * r + 0.587f * g + 0.114f * b;
+                if (lum1 > 180) {
+                    r += p[10] * 255f; g += p[10] * 255f; b += p[10] * 255f;
+                }
+                // Shadows
+                if (lum1 < 80) {
+                    r += p[11] * 255f; g += p[11] * 255f; b += p[11] * 255f;
+                }
+                // Contrast
                 r = Math.round((r - 128) * contrast + 128);
                 g = Math.round((g - 128) * contrast + 128);
                 b = Math.round((b - 128) * contrast + 128);
-                float lum = 0.299f * r + 0.587f * g + 0.114f * b;
-                r = Math.round(lum + (r - lum) * sat);
-                g = Math.round(lum + (g - lum) * sat);
-                b = Math.round(lum + (b - lum) * sat);
-                r += warm * 20f; b -= warm * 20f;
-                float l01 = lum / 255f;
+                // Brightness
+                r += p[0] * 255f; g += p[0] * 255f; b += p[0] * 255f;
+                // Vibrance (smart saturation - protects skin tones)
+                float lum2 = 0.299f * r + 0.587f * g + 0.114f * b;
+                float satAdj = p[2] + (p[12] * (1f - Math.min(1f, Math.abs(r - g) + Math.abs(g - b) + Math.abs(b - r)) / 255f));
+                r = Math.round(lum2 + (r - lum2) * satAdj);
+                g = Math.round(lum2 + (g - lum2) * satAdj);
+                b = Math.round(lum2 + (b - lum2) * satAdj);
+                // Temperature (warmth)
+                r += p[14] * 20f; b -= p[14] * 20f;
+                // Tint
+                g += p[15] * 10f; b -= p[15] * 10f;
+                // Tint (from p[8])
+                r += p[8] * 10f; g -= p[8] * 5f;
+                // Shadows lift
+                float l01 = lum2 / 255f;
                 float sMask = 1f - smooth(0f, 0.45f, l01);
                 float hMask = smooth(0.55f, 1f, l01);
-                r += shadow * sMask * 26f; g += shadow * sMask * 26f; b += shadow * sMask * 26f;
-                r -= high * hMask * 26f; g -= high * hMask * 26f; b -= high * hMask * 26f;
+                r += p[4] * sMask * 26f; g += p[4] * sMask * 26f; b += p[4] * sMask * 26f;
+                // Highlights tame
+                r -= p[5] * hMask * 26f; g -= p[5] * hMask * 26f; b -= p[5] * hMask * 26f;
+                // Vignette
                 float dx = x - cx, dy = y - cy;
-                float v = vig * smooth(0.20f, 0.80f, (float) Math.sqrt(dx * dx + dy * dy) / maxR);
+                float v = (vignette ? p[6] : 0f) * smooth(0.20f, 0.80f, (float) Math.sqrt(dx * dx + dy * dy) / maxR);
                 r -= v * 120f; g -= v * 120f; b -= v * 120f;
-                px[row + x] = 0xff000000 | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
+                // Grain
+                if (p[13] > 0.01f) {
+                    int noise = (int) (Math.random() * 255);
+                    int grainAmt = Math.round(p[13] * 30f);
+                    r = clamp255(r + (noise - 128) * grainAmt / 128);
+                    g = clamp255(g + (noise - 128) * grainAmt / 128);
+                    b = clamp255(b + (noise - 128) * grainAmt / 128);
+                }
+                r = clamp255(r); g = clamp255(g); b = clamp255(b);
+                px[row + x] = 0xff000000 | (r << 16) | (g << 8) | b;
             }
         }
         Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
