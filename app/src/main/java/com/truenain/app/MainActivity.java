@@ -1536,6 +1536,11 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
 
         applySourceOrientation();
 
+        // FIX Issue 5: Lock orientation to video's natural orientation on start
+        if (uiSource != null) {
+            setLandscape(uiSource.sourceIsLandscape());
+        }
+
         // V2.0.7: VIDEO EDITOR home card — video khulte hi Trim & Merge screen.
         if (pendingOpenTrim) {
             pendingOpenTrim = false;
@@ -2199,36 +2204,12 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
 
     /** Rotate cycle: har tap par video 90° ghoomti hai (0→90→180→270→0) —
      *  koi angle-menu nahi; user jo angle acha lage wahan rok leta hai.
-     *  v2.4.6 FIX (user recording r_05): rotate+zoom ka combo "ajeeb" view banata
-     *  tha (zoomed arm upside-down) — ab rotate par zoom/pan RESET (clean fit). */
+     *  v2.5.8: Zoom reset on rotation (playerZoom = 1f) — fixes auto-zoom on 360 click. */
     private void cyclePlayerRotation() {
-        // Preserve current zoom level during rotation to prevent auto-zoom
-        float currentTotalZoom = playerTotalScale;
         playerContentRotation = (playerContentRotation + 90) % 360;
-        if (playerZc != null) playerZc.reset(false);
-        // Recalculate zoom to maintain same visual scale after rotation
-        applyPlayerViewTransform();
-        // Restore zoom level after rotation
-        if (playerZc != null) {
-            float newBase = 1f;
-            if (playerPrepared && mediaPlayer != null && videoView != null && videoView.getWidth() > 0 && videoView.getHeight() > 0) {
-                int vw = Math.max(1, mediaPlayer.getVideoWidth());
-                int vh = Math.max(1, mediaPlayer.getVideoHeight());
-                boolean swap = playerContentRotation == 90 || playerContentRotation == 270;
-                if (swap) { int t = vw; vw = vh; vh = t; }
-                float videoAspect = vw / (float) vh;
-                float viewAspect = videoView.getWidth() / (float) Math.max(1, videoView.getHeight());
-                if (playerDisplayMode == ZoomableImageView.MODE_FILL) {
-                    newBase = videoAspect > viewAspect ? videoAspect / viewAspect : viewAspect / videoAspect;
-                } else if (playerDisplayMode == ZoomableImageView.MODE_ONE_TO_ONE) {
-                    float fitW = videoAspect > viewAspect ? videoView.getWidth() : videoView.getHeight() * videoAspect;
-                    newBase = vw / Math.max(1f, fitW);
-                }
-            }
-            float newZoom = currentTotalZoom / newBase;
-            playerZoom = Math.max(1f, Math.min(maxPlayerZoom(), newZoom));
-        }
+        playerZoom = 1f;  // Reset zoom on rotation
         playerPanX = playerPanY = 0f;
+        if (playerZc != null) playerZc.reset(false);
         applyPlayerViewTransform();
     }
 
@@ -4426,7 +4407,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        // v2.4.5: Fine Rotate mode — ← → keys se 1° rotate (DeX/mouse/keyboard)
+        // Fine Rotate mode — ← → keys se 1° rotate (DeX/mouse/keyboard)
         if (fineRotateMode
                 && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             applyRotationAngle(currentRotationAngle()
@@ -4434,17 +4415,24 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
             updateRotateOverlay();
             return true;
         }
-        // Frame Mode: left/right arrow keys for frame navigation (previous/next frame)
-        if (mode == MODE_FRAME && !fineRotateMode && uiSource != null) {
+        // FIX: DeX arrow key navigation for both modes
+        if (uiSource != null) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                manualStep(-1);  // previous frame
+                if (mode == MODE_FRAME) manualStep(-1);
+                else if (mode == MODE_PLAYER) seekPlayerBy(-5000L);
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                manualStep(1);   // next frame
+                if (mode == MODE_FRAME) manualStep(1);
+                else if (mode == MODE_PLAYER) seekPlayerBy(5000L);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (mode == MODE_PLAYER) togglePlayer();
                 return true;
             }
         }
+        // Volume keys for frame navigation (existing)
         if (mode == MODE_FRAME && landscape && uiSource != null) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP)   { manualStep(1);  return true; }
             if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) { manualStep(-1); return true; }
