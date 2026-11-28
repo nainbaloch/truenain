@@ -1253,6 +1253,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         videoView.setLiveZoom(total);
         // v2.5.5: shader-based rotation for smooth 360° rotation in Media Player
         videoView.setLiveRotation(playerContentRotation + playerFineRotation);
+        // Request GL redraw to show rotation immediately
+        videoView.requestLookRedraw();
         // v2.4.8: ek hi cap — ZC ka maxZoom bhi isi source-pixel cap par (warna ZC zoom
         // aage barhta rahta hai aur view ruk jata hai — pinch ke baad jump).
         if (playerZc != null && Math.abs(maxPlayerZoom() - playerZc.getMaxZoom()) > 0.01f)
@@ -1319,6 +1321,35 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         zoomOverlayKey = Integer.MIN_VALUE;
         zoomOverlayCropMode = false;
         playerFineRotation = 0f;   // v2.4.4: reset par fine angle bhi seedha
+        applyPlayerViewTransform();
+    }
+
+    /** Reset player to completely original state (Issue: user requested reset option). */
+    private void resetPlayerToOriginal() {
+        // Reset zoom/pan/rotation
+        resetPlayerZoom();
+        playerContentRotation = 0;
+        playerFineRotation = 0f;
+        // Reset speed to 1.0x
+        speedIndex = 4;
+        applyPlayerSpeed();
+        // Reset look to Original
+        frameGradePreset = 0;
+        GradedVideoView.setLookPreset(0);
+        if (videoView != null) videoView.requestLookRedraw();
+        // Reset display mode to FIT
+        playerDisplayMode = ZoomableImageView.MODE_FIT;
+        // Reset A-B repeat
+        abRepeatEnabled = false;
+        abStartMs = -1L;
+        abEndMs = -1L;
+        // Reset speed pill text
+        if (speedPillBtn != null) speedPillBtn.setText(formatSpeed(PLAYBACK_SPEEDS[speedIndex]));
+        // Reset look pill
+        if (lookPillBtn != null) lookPillBtn.setText("Original");
+        // Reset A-B pill visibility
+        refreshOrientationButtons();
+        // Apply all changes
         applyPlayerViewTransform();
     }
 
@@ -2911,6 +2942,11 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
             resetPlayerZoom();                            // overlay + fine-angle + state cleanup
             return true;
         });
+        // NEW: Reset all to original state
+        view.add("Reset All (Original)").setOnMenuItemClickListener(i -> {
+            resetPlayerToOriginal();
+            return true;
+        });
         view.add("Clean View").setOnMenuItemClickListener(i -> { setPlayerControlsVisible(false); return true; });
         view.add(gestureLocked ? "Unlock Gestures" : "Gesture Lock")
                 .setOnMenuItemClickListener(i -> { gestureLocked = !gestureLocked; return true; });
@@ -3331,6 +3367,35 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         refreshOrientationButtons();
     }
 
+    /** Reset Frame Mode to completely original state. */
+    private void resetFrameToOriginal() {
+        // Reset rotation/zoom
+        displayRotation = 0;
+        frameFineRotation = 0f;
+        if (viewer != null) {
+            viewer.setDisplayRotation(0);
+            viewer.zoomBy(1f / viewer.getZoom()); // reset zoom to 1x
+        }
+        // Reset look to Original
+        frameGradePreset = 0;
+        GradedVideoView.setLookPreset(0);
+        if (currentBitmap != null) {
+            if (shownBitmap != null && !shownBitmap.isRecycled()) shownBitmap.recycle();
+            shownBitmap = null;
+        }
+        if (viewer != null && currentBitmap != null) viewer.setFrame(currentBitmap, false);
+        // Reset display mode to FIT
+        displayMode = ZoomableImageView.MODE_FIT;
+        if (viewer != null) viewer.setDisplayMode(displayMode);
+        // Reset display mode pill
+        if (fpsButton != null) fpsButton.setText("FPS AUTO");
+        playbackFps = 0;
+        // Reset auto-play
+        stopAutoPlay();
+        // Refresh
+        applyFrameState();
+    }
+
     private void updateFrameButtons() {
         if (framePlayButton != null) {
             boolean playing = autoPlaying;
@@ -3373,6 +3438,11 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
             displayRotation = 0;
             frameFineRotation = 0f;
             if (viewer != null) viewer.setDisplayRotation(0);   // andar resetZoom + invalidate — zoom bhi reset
+            return true;
+        });
+        // NEW: Reset all to original state
+        views.add("Reset All (Original)").setOnMenuItemClickListener(i -> {
+            resetFrameToOriginal();
             return true;
         });
         // v2.4.4 (user request): tirchhi videos ko FREE angle par seedha karne ka option.
