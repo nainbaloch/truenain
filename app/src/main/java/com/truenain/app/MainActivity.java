@@ -1336,6 +1336,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         // Reset look to Original
         frameGradePreset = 0;
         GradedVideoView.setLookPreset(0);
+        ColorGrade.clearCustom();   // v2.5.12: correction bhi reset
         if (videoView != null) videoView.requestLookRedraw();
         // Reset display mode to FIT
         playerDisplayMode = ZoomableImageView.MODE_FIT;
@@ -2161,6 +2162,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                     // 2) In-memory state default
                     frameGradePreset = 0;
                     GradedVideoView.setLookPreset(0);
+                    ColorGrade.clearCustom();   // v2.5.12: correction bhi reset
                     if (videoView != null) videoView.requestLookRedraw();
                     speedIndex = 4;   // 1.00x
                     if (speedPillBtn != null) speedPillBtn.setText(formatSpeed(PLAYBACK_SPEEDS[speedIndex]));
@@ -2194,6 +2196,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
      *  Frame Mode (liveFrameRegrade=true): displayed frame turant re-grade hota hai. */
     private void showLookPopup(View anchor, boolean liveFrameRegrade) {
         PopupMenu popup = new PopupMenu(this, anchor);
+        // v2.5.12 (user order): 15 creative presets menu se HATA diye — sirf 6
+        // classic looks + naya Color Correction (sliders). "na kam na ziyada".
         String[] names = {"Original", "HDR+", "Cinematic", "Vivid", "Warm", "Cool"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
@@ -2214,7 +2218,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                                 // store hota tha (cache-owned bitmap ka alias) aur
                                 // agla frame usay recycle kar deta tha = cache
                                 // corruption.  Ab Original par shownBitmap NULL.
-                                Bitmap graded = (idx > 0) ? ColorGrade.grade(orig, idx) : null;
+                                Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(orig, 1f, true)
+                                        : (idx > 0) ? ColorGrade.grade(orig, idx) : null;
                                 ui.post(() -> {
                                     if (isDestroyed() || viewer == null) return;
                                     Bitmap newShown = (graded != null && !graded.isRecycled()) ? graded : null;
@@ -2231,7 +2236,106 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                         return true;
                     });
         }
+        // v2.5.12: Color Correction entry (sliders) + ON ho to Reset bhi.
+        popup.getMenu().add("Color Correction…")
+                .setOnMenuItemClickListener(i -> { showColorCorrectionDialog(); return true; });
+        if (ColorGrade.customActive()) {
+            popup.getMenu().add("Reset Correction")
+                    .setOnMenuItemClickListener(i -> {
+                        ColorGrade.clearCustom();
+                        if (videoView != null) videoView.requestLookRedraw();
+                        if (mode == MODE_FRAME) regradeFrameForCorrection();
+                        Toast.makeText(this, "Color Correction reset", Toast.LENGTH_SHORT).show();
+                        return true;
+                    });
+        }
         popup.show();
+    }
+
+    /** v2.5.12: Frame Mode ka displayed frame Color Correction ke mutabiq re-grade
+     *  (showLookPopup ke regrade block jaisa hi alias-safe pattern). */
+    private void regradeFrameForCorrection() {
+        if (mode != MODE_FRAME || currentBitmap == null || currentBitmap.isRecycled() || viewer == null) return;
+        final Bitmap orig = currentBitmap;
+        getDecoder().execute(() -> {
+            Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(orig, 1f, true) : null;
+            ui.post(() -> {
+                if (isDestroyed() || viewer == null) return;
+                Bitmap newShown = (graded != null && !graded.isRecycled()) ? graded : null;
+                Bitmap display = (newShown != null) ? newShown : orig;
+                Bitmap oldShown = shownBitmap;
+                shownBitmap = newShown;
+                viewer.setFrame(display, true);
+                if (oldShown != null && oldShown != display && oldShown != orig
+                        && oldShown != currentBitmap && !oldShown.isRecycled())
+                    oldShown.recycle();
+            });
+        });
+    }
+
+    /** v2.5.12 (user request): Color Correction panel — 6 sliders.  MP par LIVE
+     *  (GL shader), Frame par angutha uthante hi re-grade, SAVE par bake. */
+    private void showColorCorrectionDialog() {
+        float[] cur = ColorGrade.getCustom();
+        final float[] st = {
+                cur != null ? cur[0] : 0f,    // brightness
+                cur != null ? cur[1] : 1f,    // contrast
+                cur != null ? cur[2] : 1f,    // saturation
+                cur != null ? cur[3] : 0f,    // temperature (warm)
+                cur != null ? cur[4] : 0f,    // shadows
+                cur != null ? cur[5] : 0f };  // highlights
+        final String[] labels = {"Brightness", "Contrast", "Saturation", "Temperature", "Shadows", "Highlights"};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        final TextView[] heads = new TextView[6];
+        for (int i = 0; i < 6; i++) {
+            final int idx = i;
+            TextView head = new TextView(this);
+            head.setTextColor(COLOR_TEXT);
+            head.setTextSize(13);
+            head.setTypeface(Typeface.DEFAULT_BOLD);
+            head.setText(labels[idx] + ": " + fmtCorrection(idx, st[idx]));
+            box.addView(head);
+            heads[idx] = head;
+            SeekBar bar = new SeekBar(this);
+            bar.setMax(200);
+            int prog = (idx == 1 || idx == 2) ? Math.round(st[idx] * 100f)
+                                              : Math.round(st[idx] * 100f) + 100;
+            bar.setProgress(Math.max(0, Math.min(200, prog)));
+            bar.setContentDescription(labels[idx]);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar b, int p, boolean fromUser) {
+                    if (!fromUser) return;
+                    if (idx == 1 || idx == 2) st[idx] = p / 100f;
+                    else st[idx] = (p - 100) / 100f;
+                    heads[idx].setText(labels[idx] + ": " + fmtCorrection(idx, st[idx]));
+                    ColorGrade.setCustom(st[0], st[1], st[2], st[3], st[4], st[5]);
+                    if (videoView != null) videoView.requestLookRedraw();   // MP: LIVE
+                }
+                @Override public void onStartTrackingTouch(SeekBar b) { }
+                @Override public void onStopTrackingTouch(SeekBar b) {
+                    if (mode == MODE_FRAME) regradeFrameForCorrection();    // Frame: chhorne par
+                }
+            });
+            box.addView(bar);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(ColorGrade.customActive() ? "Color Correction  (ON)" : "Color Correction")
+                .setView(box)
+                .setPositiveButton("Done", null)
+                .setNeutralButton("Reset", (d, w) -> {
+                    ColorGrade.clearCustom();
+                    if (videoView != null) videoView.requestLookRedraw();
+                    if (mode == MODE_FRAME) regradeFrameForCorrection();
+                    Toast.makeText(this, "Color Correction reset", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private String fmtCorrection(int idx, float v) {
+        if (idx == 1 || idx == 2) return String.format(Locale.US, "%.2fx", v);
+        return String.format(Locale.US, "%+.2f", v);
     }
 
     /** Rotate cycle: har tap par video 90° ghoomti hai (0→90→180→270→0) —
@@ -2865,15 +2969,18 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                 String msg;
                 // V2.0 P1-03: screenshot follows the same orientation policy as save.
                 Bitmap out = applyRotationToBitmap(result, getEffectivePictureRotation());
-                // Quality Pack: selected look baked into the screenshot.
-                if (frameGradePreset > 0) {
-                    Bitmap graded = ColorGrade.grade(out, frameGradePreset);
-                    if (graded != out) {
+                // Quality Pack: selected look / v2.5.12 Color Correction baked into the screenshot.
+                if (ColorGrade.customActive() || frameGradePreset > 0) {
+                    Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(out, 1f, true)
+                            : ColorGrade.grade(out, frameGradePreset);
+                    if (graded != out && graded != null) {
                         if (out != result && !out.isRecycled()) out.recycle();
                         out = graded;
                     }
                 }
-                try { writePng(out, index); msg = frameGradePreset > 0
+                try { writePng(out, index); msg = ColorGrade.customActive()
+                        ? "Saved screenshot (Color Correction) → Pictures/TRUE NAIN"
+                        : frameGradePreset > 0
                         ? "Saved screenshot (Look: " + ColorGrade.name(frameGradePreset) + ") → Pictures/TRUE NAIN"
                         : "Saved screenshot → Pictures/TRUE NAIN"; }
                 catch (Exception e) { msg = "Screenshot failed: " + e.getMessage(); }
@@ -3118,13 +3225,17 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         return row;
     }
 
-    /** Frame rotate cycle: har tap par frame 90° ghoomta hai — koi menu nahi.
-     *  Zoom reset karte hain taake auto-zoom na ho (user request). */
+    /** Frame rotate cycle: har tap par frame 90° ghoomta hai — koi menu nahi. */
     private void cycleFrameRotation() {
-        playerContentRotation = (playerContentRotation + 90) % 360;
-        playerZoom = 1f;  // Reset zoom on rotation
-        playerPanX = playerPanY = 0f;
-        applyPlayerViewTransform();
+        // v2.5.11 FIX: v2.5.3 se is method mein ghalti se PLAYER rotation logic aa
+        // gaya tha (playerContentRotation + applyPlayerViewTransform — Frame mode
+        // mein videoView null hota hai to wo foran return → ↻ button dead). Asli
+        // Frame rotation (v2.5.2 wala) restore — fine angle qaim rehta hai.
+        displayRotation = (displayRotation + 90) % 360;
+        if (viewer != null) {
+            viewer.setDisplayRotation(displayRotation);
+            viewer.setFineRotation(displayRotation + frameFineRotation);   // 90-step + fine dono
+        }
     }
 
     /** v2.4.5 (user request — Windows-Photos-jaisa magar SAADA): ⟲ icon se ROTATE
@@ -3379,6 +3490,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         // Reset look to Original
         frameGradePreset = 0;
         GradedVideoView.setLookPreset(0);
+        ColorGrade.clearCustom();   // v2.5.12: correction bhi reset
         if (currentBitmap != null) {
             if (shownBitmap != null && !shownBitmap.isRecycled()) shownBitmap.recycle();
             shownBitmap = null;
@@ -3758,8 +3870,10 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                 if (sharp == null || sharp.isRecycled()
                         || sharp.getWidth() <= 0 || sharp.getHeight() <= 0) return;
                 // Quality Look (zoom-aware) crop par bhi; vignette NAHI (crop poora frame nahi).
-                if (frameGradePreset > 0 && viewer != null) {
-                    Bitmap graded = ColorGrade.grade(sharp, frameGradePreset, viewer.getZoom(), false);
+                // v2.5.12: Color Correction ON ho to usi se grade (crop par bhi).
+                if (viewer != null && (ColorGrade.customActive() || frameGradePreset > 0)) {
+                    Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(sharp, viewer.getZoom(), false)
+                            : ColorGrade.grade(sharp, frameGradePreset, viewer.getZoom(), false);
                     if (graded != null && !graded.isRecycled() && graded != sharp) {
                         sharp.recycle();
                         sharp = graded;
@@ -3859,9 +3973,12 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                 } else {
                     // Quality Pack: display copy par selected look (background thread —
                     // cache ORIGINAL rakhta hai, UI thread par grading ka jank nahi).
+                    // v2.5.12: Color Correction ON ho to usi se grade.
                     Bitmap toShow = bmp;
-                    if (frameGradePreset > 0 && bmp != null && !bmp.isRecycled()) {
-                        Bitmap graded = ColorGrade.grade(bmp, frameGradePreset);
+                    if (bmp != null && !bmp.isRecycled()
+                            && (ColorGrade.customActive() || frameGradePreset > 0)) {
+                        Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(bmp, 1f, true)
+                                : ColorGrade.grade(bmp, frameGradePreset);
                         if (graded != bmp) toShow = graded;
                     }
                     final Bitmap show = toShow;

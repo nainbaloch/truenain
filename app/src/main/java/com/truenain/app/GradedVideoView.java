@@ -169,9 +169,12 @@ public final class GradedVideoView extends FrameLayout {
                     + "  vec2 uv = vTextureCoord;\n"
                     + "  // Apply rotation around center\n"
                     + "  float rad = radians(uRotation);\n"
-                    + "  float s = sin(rad), c = cos(rad);\n"
-                    + "  uv = vec2(c * (uv.x - 0.5) - s * (uv.y - 0.5) + 0.5,\n"
-                    + "                s * (uv.x - 0.5) + c * (uv.y - 0.5) + 0.5);\n"
+                    // v2.5.11 FIX: v2.5.5 se 's'/'c' float naam main() ke neeche wale
+                    // 'vec3 c' se clash karte the — shader compile FAIL = MP play par
+                    // crash (createProgram throw). Naam badal diye (sr/cr).
+                    + "  float sr = sin(rad), cr = cos(rad);\n"
+                    + "  uv = vec2(cr * (uv.x - 0.5) - sr * (uv.y - 0.5) + 0.5,\n"
+                    + "                sr * (uv.x - 0.5) + cr * (uv.y - 0.5) + 0.5);\n"
                     + "  vec3 c;\n"
                     + "  if (uZoom > 1.3) c = sampleBicubic(uv);\n"
                     + "  else c = texture2D(sTexture, uv).rgb;\n"
@@ -256,10 +259,13 @@ public final class GradedVideoView extends FrameLayout {
             }
 GLES20.glUseProgram(program);
             // Quality Look uniforms (live — look badalte hi agle frame par lag jata hai).
-            float[] p = ColorGrade.params(lookPreset);
+            float[] p = ColorGrade.customActive() ? ColorGrade.getCustom()
+                                                  : ColorGrade.params(lookPreset);   // v2.5.12: correction ON = usi ki values
             GLES20.glUniform2f(uTexelLoc, texelX(), texelY());
             GLES20.glUniform1f(uZoomLoc, host.liveZoom);
-            GLES20.glUniform1f(uRotLoc, host.liveRotation);  // v2.5.5: rotation for shader-based rotation
+            if (uRotLoc >= 0) {  // Safety check: uniform might be optimized out
+                GLES20.glUniform1f(uRotLoc, host.liveRotation);
+            }
             GLES20.glUniform1f(uBrightLoc, p[0]);
             GLES20.glUniform1f(uContrastLoc, p[1]);
             GLES20.glUniform1f(uSatLoc, p[2]);

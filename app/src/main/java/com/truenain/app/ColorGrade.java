@@ -105,6 +105,82 @@ final class ColorGrade {
         return PRESETS[Math.max(0, Math.min(PRESETS.length - 1, preset))];
     }
 
+    // ── v2.5.12 COLOR CORRECTION (user sliders) ─────────────────────────────
+    // 8-param layout = GL shader uniforms ke barabar (dono par SAME look):
+    // [0] bright(-0.5..0.5) [1] contrast(0.5..2) [2] sat(0..2) [3] warm(-1..1)
+    // [4] shadowLift(-1..1) [5] highlightTame(-1..1) [6] vig [7] sharp
+    // ON hone par preset params REPLACE ho jate hain (MP live + Frame + SAVE).
+    private static volatile float[] custom = null;   // null = correction OFF
+
+    static void setCustom(float bright, float contrast, float sat, float warm,
+                          float shadow, float high) {
+        float[] c = new float[8];
+        c[0] = bright; c[1] = contrast; c[2] = sat; c[3] = warm;
+        c[4] = shadow; c[5] = high; c[6] = 0f; c[7] = 0f;
+        custom = c;
+    }
+
+    static void clearCustom()          { custom = null; }
+    static boolean customActive()      { return custom != null; }
+    static float[] getCustom()         { return custom; }
+
+    /**
+     * v2.5.12: user Color Correction ka bitmap grading — sirf colour pass
+     * (denoise/sharpen nahi — wo preset ka kaam hai). Math GL shader jaisa
+     * (warm r/b par) taake MP live aur Frame/SAVE par ek jaisa look aaye.
+     * Returns a NEW bitmap; custom OFF ho to src wapas.
+     */
+    static Bitmap gradeCustom(Bitmap src, float zoom, boolean vignette) {
+        float[] c = custom;
+        if (src == null || src.isRecycled() || c == null) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        if (w <= 0 || h <= 0) return src;
+        int[] px = new int[w * h];
+        try {
+            src.getPixels(px, 0, w, 0, 0, w, h);
+        } catch (RuntimeException rte) {
+            return src;
+        }
+        float bright = c[0], contrast = c[1], sat = c[2], warm = c[3];
+        float shadow = c[4], high = c[5], vig = vignette ? c[6] : 0f;
+        int cx = w / 2, cy = h / 2;
+        float maxR = (float) Math.sqrt((float) cx * cx + (float) cy * cy);
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int col = px[row + x];
+                int r = (col >>> 16) & 255, g = (col >>> 8) & 255, b = col & 255;
+                // Contrast (128 around center)
+                r = Math.round((r - 128) * contrast + 128);
+                g = Math.round((g - 128) * contrast + 128);
+                b = Math.round((b - 128) * contrast + 128);
+                // Brightness
+                r += bright * 255f; g += bright * 255f; b += bright * 255f;
+                // Saturation
+                float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+                r = Math.round(lum + (r - lum) * sat);
+                g = Math.round(lum + (g - lum) * sat);
+                b = Math.round(lum + (b - lum) * sat);
+                // Temperature (warm + / cool -, shader jaisa)
+                r += warm * 20f; b -= warm * 20f;
+                // Shadows lift / Highlights tame (shader masks jaisa)
+                float l01 = Math.max(0f, Math.min(1f, lum / 255f));
+                float sMask = 1f - smooth(0f, 0.45f, l01);
+                float hMask = smooth(0.55f, 1f, l01);
+                r += shadow * sMask * 26f; g += shadow * sMask * 26f; b += shadow * sMask * 26f;
+                r -= high * hMask * 26f; g -= high * hMask * 26f; b -= high * hMask * 26f;
+                // Vignette (correction mein default 0)
+                float dx = x - cx, dy = y - cy;
+                float v = vig * smooth(0.20f, 0.80f, (float) Math.sqrt(dx * dx + dy * dy) / maxR);
+                r -= v * 120f; g -= v * 120f; b -= v * 120f;
+                px[row + x] = 0xff000000 | (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
+            }
+        }
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        out.setPixels(px, 0, w, 0, 0, w, h);
+        return out;
+    }
+
     /** Zoom-unaware overload (save paths, trim) — zoom treated as 1.0. */
     static Bitmap grade(Bitmap src, int preset) {
         return grade(src, preset, 1f);
@@ -122,7 +198,7 @@ final class ColorGrade {
     static Bitmap grade(Bitmap src, int preset, float zoom, boolean vignette) {
         if (src == null || src.isRecycled() || preset <= 0) return src;
         float[] p = params(preset);
-        // Original 8 params
+// Original 8 params
         float bright = p[0], contrast = p[1], sat = p[2], warm = p[3];
         float shadow = p[4], high = p[5], vig = vignette ? p[6] : 0f;
         float sharp = p[7] * sharpenScale(zoom);
