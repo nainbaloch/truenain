@@ -10,8 +10,25 @@ android {
         applicationId 'com.truenain.app'
         minSdk 29
         targetSdk 35
-        versionCode 2512
-        versionName '2.5.12'
+        versionCode 2513
+        versionName '2.5.13'
+    }
+
+    // ── v2.5.13 BUILD ISOLATION ────────────────────────────────────────────
+    // NOTE: v2.6.1 "Photo Editor" feature ka WIP (doosre session ka kaam) abhi
+    // incomplete hai — uske layout mein ic_close/ic_reset/ic_save/ripple_*
+    // drawables refer kiye gaye hain jo abhi maujood nahi → AAPT resource linking fail.
+    // Files DELETE nahi ki gaye — park ki gayi hain:
+    //   TRUE_NAIN_ESSENTIAL\.zwork\v261_photoeditor_parked\
+    //     PhotoEditorActivity.java
+    //     res\layout\activity_photo_editor.xml
+    //     res\drawable\ic_*.xml
+    // Wapas laane ke liye: upar wali folder se files yahan wapas move kar dein
+    // aur ye sourceSets block hata dein.
+    sourceSets {
+        main {
+            java.exclude '**/PhotoEditorActivity.java'
+        }
     }
 
     def signingPropsFile = rootProject.file('keystore.properties')

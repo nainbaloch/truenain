@@ -50,6 +50,11 @@ public final class GradedVideoView extends FrameLayout {
         if (glReady && !directMode) gl.requestRender();
     }
 
+    /** v2.5.13: Color Correction slider change = foran redraw (MP live preview). */
+    public void requestCorrectionRedraw() {
+        if (glReady && !directMode) gl.requestRender();
+    }
+
     private final GLSurfaceView gl;
     private final Renderer renderer;
     private MediaPlayer player;
@@ -109,7 +114,8 @@ public final class GradedVideoView extends FrameLayout {
         private Surface surface;
         private int program, texId, aPos, aTex, uTexMat;
         private int uTexelLoc, uBrightLoc, uContrastLoc, uSatLoc, uWarmLoc, uShadowLoc, uHighLoc, uVigLoc, uSharpLoc;
-        private int uZoomLoc;   // v2.4.6 PHASE 2
+        private int uMagLoc;    // v2.5.13: MAGNIFICATION (screen px per source px) — bicubic trigger
+        private int uZoomLoc;   // v2.5.6 PHASE 2: effSharp boost (filter strength)
         private int uRotLoc;    // v2.5.5: rotation uniform
         private final float[] st = new float[16];
         private final FloatBuffer vb;
@@ -139,7 +145,8 @@ public final class GradedVideoView extends FrameLayout {
                     + "varying vec2 vTextureCoord;\n"
                     + "uniform samplerExternalOES sTexture;\n"
                     + "uniform vec2 uTexel;\n"
-                    + "uniform float uZoom;\n"
+                    + "uniform float uZoom;\n"       // v2.5.6: effSharp boost (filter strength)
+                    + "uniform float uMag;\n"      // v2.5.13: magnification (1 source px = kitne screen px)
                     + "uniform float uRotation;\n"  // v2.5.5: rotation in degrees
                     + "uniform float uBright;\n"
                     + "uniform float uContrast;\n"
@@ -176,22 +183,32 @@ public final class GradedVideoView extends FrameLayout {
                     + "  uv = vec2(cr * (uv.x - 0.5) - sr * (uv.y - 0.5) + 0.5,\n"
                     + "                sr * (uv.x - 0.5) + cr * (uv.y - 0.5) + 0.5);\n"
                     + "  vec3 c;\n"
-                    + "  if (uZoom > 1.3) c = sampleBicubic(uv);\n"
+                    + "  if (uMag > 1.02) c = sampleBicubic(uv);\n"
                     + "  else c = texture2D(sTexture, uv).rgb;\n"
+                    // ── v2.5.6 SHARPEN (bilkul waisa hi — owner: "sare filter kharab ho gaye") ──
                     + "  vec3 n1 = texture2D(sTexture, uv + vec2(uTexel.x, 0.0)).rgb;\n"
                     + "  vec3 n2 = texture2D(sTexture, uv - vec2(uTexel.x, 0.0)).rgb;\n"
                     + "  vec3 n3 = texture2D(sTexture, uv + vec2(0.0, uTexel.y)).rgb;\n"
                     + "  vec3 n4 = texture2D(sTexture, uv - vec2(0.0, uTexel.y)).rgb;\n"
                     + "  vec3 blur = (n1 + n2 + n3 + n4) * 0.25;\n"
-                    + "  float effSharp = (uZoom > 1.5) ? max(uSharp, 0.30) : uSharp;\n" + "  c = c + (c - blur) * effSharp;\n"
+                    + "  float effSharp = (uZoom > 1.5) ? max(uSharp, 0.30) : uSharp;\n"
+                    + "  c = c + (c - blur) * effSharp;\n"
+                    // ── v2.5.13 EXTRA: magnification-driven sharpen, SIRF zoom par ──
+                    // 1x par amt = 0 → filters bilkul v2.5.6 jaisa. Zoom par extra
+                    // halo-guarded sharpening (upscale soft hone se bachata hai).
+                    + "  float magAmt = clamp((uMag - 1.0) * 0.55, 0.0, 0.85);\n"
+                    + "  if (magAmt > 0.001) c = c + clamp(c - blur, vec3(-0.12), vec3(0.12)) * magAmt;\n"
                     + "  c += uBright;\n"
                     + "  c = (c - 0.5) * uContrast + 0.5;\n"
                     + "  float lum = dot(c, vec3(0.299, 0.587, 0.114));\n"
                     + "  c = mix(vec3(lum), c, uSat);\n"
+                    // v2.5.13: coefficients 0.08 / 0.10 UNCHANGED — GL shader hi reference hai.
+                    // Java side isi par align hota hai: warm 20.4f (=0.08×255), shadow/high 25.5f (=0.10×255).
+                    // Spec ka 0.078/0.102 revert kiya — woh Java ke PURANE 20/26 ko target karta tha.
                     + "  c += uWarm * vec3(0.08, 0.0, -0.08);\n"
                     + "  float l01 = clamp(dot(c, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n"
-                    + "  c += uShadow * (1.0 - smoothstep(0.0, 0.45, l01)) * vec3(0.10);\n"
-                    + "  c -= uHigh * smoothstep(0.55, 1.0, l01) * vec3(0.10);\n"
+                    + "  c += uShadow * (1.0 - smoothstep(0.0, 0.45, l01)) * 0.10;\n"
+                    + "  c -= uHigh * smoothstep(0.55, 1.0, l01) * 0.10;\n"
                     + "  vec2 d = uv - vec2(0.5);\n"
                     + "  c *= 1.0 - uVig * smoothstep(0.25, 0.85, dot(d, d) * 2.0);\n"
                     + "  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
@@ -201,6 +218,7 @@ public final class GradedVideoView extends FrameLayout {
             aTex = GLES20.glGetAttribLocation(program, "aTextureCoord");
             uTexMat = GLES20.glGetUniformLocation(program, "uTexMatrix");
             uTexelLoc = GLES20.glGetUniformLocation(program, "uTexel");
+            uMagLoc = GLES20.glGetUniformLocation(program, "uMag");
             uZoomLoc = GLES20.glGetUniformLocation(program, "uZoom");
             uRotLoc = GLES20.glGetUniformLocation(program, "uRotation");
             uBrightLoc = GLES20.glGetUniformLocation(program, "uBright");
@@ -248,21 +266,28 @@ public final class GradedVideoView extends FrameLayout {
             texture.getTransformMatrix(st);
             // Letterbox: video aspect vs surface aspect — black bars VideoView jaisa.
             int vw = videoW, vh = videoH, sw = surfaceW, sh = surfaceH;
+            int ow = Math.max(1, sw), oh = Math.max(1, sh);
             if (vw > 0 && vh > 0 && sw > 0 && sh > 0) {
                 float va = (float) vw / vh, sa = (float) sw / sh;
-                int ow, oh;
                 if (va > sa) { ow = sw; oh = Math.max(1, Math.round(sw / va)); }
                 else { oh = sh; ow = Math.max(1, Math.round(sh * va)); }
                 GLES20.glViewport((sw - ow) / 2, (sh - oh) / 2, ow, oh);
             } else {
-                GLES20.glViewport(0, 0, Math.max(1, sw), Math.max(1, sh));
+                GLES20.glViewport(0, 0, ow, oh);
             }
 GLES20.glUseProgram(program);
             // Quality Look uniforms (live — look badalte hi agle frame par lag jata hai).
-            float[] p = ColorGrade.customActive() ? ColorGrade.getCustom()
-                                                  : ColorGrade.params(lookPreset);   // v2.5.12: correction ON = usi ki values
+            // v2.5.13: active() = correction ON to usi ki values, warna preset params.
+            float[] p = ColorGrade.active(lookPreset);
             GLES20.glUniform2f(uTexelLoc, texelX(), texelY());
-            GLES20.glUniform1f(uZoomLoc, host.liveZoom);
+            // v2.5.13: MAGNIFICATION — 1 source pixel = kitne screen pixels.
+            // ow = letterboxed video width (view px), vw = source video width.
+            // liveZoom = base × playerZoom, aur view bhi setScaleX(total) se scale hota hai
+            // → magnification = liveZoom × (ow / vw), koi double-count nahi.
+            float magnify = 1f;
+            if (vw > 0 && ow > 0) magnify = Math.max(0.05f, host.liveZoom * ((float) ow / vw));
+            GLES20.glUniform1f(uMagLoc, magnify);
+            GLES20.glUniform1f(uZoomLoc, host.liveZoom);   // v2.5.6: effSharp boost (filter strength)
             if (uRotLoc >= 0) {  // Safety check: uniform might be optimized out
                 GLES20.glUniform1f(uRotLoc, host.liveRotation);
             }

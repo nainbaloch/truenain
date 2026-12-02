@@ -14,19 +14,38 @@ import android.graphics.Bitmap;
 final class SharpScale {
     private SharpScale() {}
 
-    /** Returns a new ARGB_8888 bitmap scaled to dw×dh with bicubic weights, or null on failure/OOM. */
+    /** Backward-compatible: magnification 1.0 (koi extra unsharp nahi). */
     static Bitmap scale(Bitmap src, int dw, int dh) {
+        return scale(src, dw, dh, 1f);
+    }
+
+    /**
+     * Catmull-Rom bic upscale + MAGNIFICATION-driven adaptive unsharp.
+     * magnification = screen pixels per source pixel. >1 par interpolation soft
+     * karta hai, is liye usi hisaab se unsharp lagta hai (halo guard ke saath).
+     * v2.5.13: 4096 guard HATA — ab tile-free, sirf byte budget (OOM-safe, 4K/DeX par bhi).
+     */
+    static Bitmap scale(Bitmap src, int dw, int dh, float magnification) {
         if (src == null || src.isRecycled() || dw <= 0 || dh <= 0) return null;
         try {
             int sw = src.getWidth(), sh = src.getHeight();
-            if (sw <= 0 || sh <= 0 || sw > 4096 || sh > 4096) return null;
-            if (dw == sw && dh == sh) return src.copy(Bitmap.Config.ARGB_8888, false);
+            if (sw <= 0 || sh <= 0) return null;
+            if (dw == sw && dh == sh && magnification <= 1.02f)
+                return src.copy(Bitmap.Config.ARGB_8888, false);
+            // Byte budget: ~12M px per buffer — 4K/DeX par bhi safe (4096 cap ki jagah).
+            long limit = 12_000_000L;
+            if ((long) sw * sh > limit || (long) dw * dh > limit) return null;
             int[] in = new int[sw * sh];
             src.getPixels(in, 0, sw, 0, 0, sw, sh);
             // Pass 1 (horizontal): sw×sh → dw×sh
             int[] mid = resampleH(in, sw, sh, dw);
+            in = null;
             // Pass 2 (vertical): dw×sh → dw×dh
             int[] out = resampleV(mid, dw, sh, dh);
+            mid = null;
+            // v2.5.13: upscale ke baad adaptive unsharp (magnification se driven).
+            float mag = Math.max(1f, magnification);
+            if (mag > 1.02f) unsharp(out, dw, dh, Math.min(0.75f, (mag - 1f) * 0.45f));
             Bitmap bmp = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888);
             bmp.setPixels(out, 0, dw, 0, 0, dw, dh);
             return bmp;
@@ -34,6 +53,33 @@ final class SharpScale {
             return null;   // pack rule 6: never crash on 4K — caller falls back to the fast path
         } catch (RuntimeException rte) {
             return null;
+        }
+    }
+
+    /** Adaptive unsharp with halo guard — deep zoom par safed kinare nahi bante. */
+    private static void unsharp(int[] px, int w, int h, float amount) {
+        if (amount <= 0.01f) return;
+        int[] src = px.clone();
+        for (int y = 0; y < h; y++) {
+            int row = y * w, up = (y > 0 ? y - 1 : 0) * w, dn = (y < h - 1 ? y + 1 : y) * w;
+            for (int x = 0; x < w; x++) {
+                int xl = Math.max(0, x - 1), xr = Math.min(w - 1, x + 1);
+                int c = src[row + x];
+                int a = src[row + xl], b = src[row + xr], u = src[up + x], d = src[dn + x];
+                int o = row + x, r = 0, g = 0, bl = 0;
+                for (int ch = 0; ch < 3; ch++) {
+                    int sh = ch * 8;
+                    int cv = (c >>> sh) & 255;
+                    int avg = (((a >>> sh) & 255) + ((b >>> sh) & 255)
+                             + ((u >>> sh) & 255) + ((d >>> sh) & 255)) >> 2;
+                    int hp = cv - avg;
+                    if (hp > 30) hp = 30; else if (hp < -30) hp = -30;   // halo guard
+                    int nv = cv + Math.round(amount * hp);
+                    nv = nv < 0 ? 0 : (nv > 255 ? 255 : nv);
+                    if (ch == 0) r = nv; else if (ch == 1) g = nv; else bl = nv;
+                }
+                px[o] = 0xff000000 | (r << 16) | (g << 8) | bl;
+            }
         }
     }
 

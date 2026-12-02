@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -21,6 +22,7 @@ import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.RoundRectShape;
@@ -2273,8 +2275,11 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         });
     }
 
-    /** v2.5.12 (user request): Color Correction panel — 6 sliders.  MP par LIVE
-     *  (GL shader), Frame par angutha uthante hi re-grade, SAVE par bake. */
+    /** v2.5.13 (user request): Color Correction LIVE panel — "Done se lock mat karo".
+     *  Non-modal, bottom-anchored, screen DIM nahi hoti → video upar poori tarah
+     *  dikhta hai aur slider chhate hi LIVE update hota hai (koi commit/lock nahi).
+     *  Reset = sab normal. Close = panel chhupao (values live rehti hain — MP par
+     *  turant apply, Frame par chhorne par re-grade). */
     private void showColorCorrectionDialog() {
         float[] cur = ColorGrade.getCustom();
         final float[] st = {
@@ -2285,15 +2290,27 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                 cur != null ? cur[4] : 0f,    // shadows
                 cur != null ? cur[5] : 0f };  // highlights
         final String[] labels = {"Brightness", "Contrast", "Saturation", "Temperature", "Shadows", "Highlights"};
+
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        box.setPadding(dp(18), dp(10), dp(18), dp(8));
+
+        // ── Title row: "Color Correction" + live ON/off state ──
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(ColorGrade.customActive() ? "Color Correction (ON)" : "Color Correction",
+                15, COLOR_TEXT, true);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(titleRow);
+
         final TextView[] heads = new TextView[6];
         for (int i = 0; i < 6; i++) {
             final int idx = i;
             TextView head = new TextView(this);
             head.setTextColor(COLOR_TEXT);
-            head.setTextSize(13);
+            head.setTextSize(12);
             head.setTypeface(Typeface.DEFAULT_BOLD);
             head.setText(labels[idx] + ": " + fmtCorrection(idx, st[idx]));
             box.addView(head);
@@ -2310,27 +2327,62 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                     if (idx == 1 || idx == 2) st[idx] = p / 100f;
                     else st[idx] = (p - 100) / 100f;
                     heads[idx].setText(labels[idx] + ": " + fmtCorrection(idx, st[idx]));
+                    // LIVE: turant apply — MP par GL shader, Frame par background re-grade.
                     ColorGrade.setCustom(st[0], st[1], st[2], st[3], st[4], st[5]);
-                    if (videoView != null) videoView.requestLookRedraw();   // MP: LIVE
+                    if (videoView != null) videoView.requestCorrectionRedraw();
+                    if (mode == MODE_FRAME) regradeFrameForCorrection();
                 }
                 @Override public void onStartTrackingTouch(SeekBar b) { }
-                @Override public void onStopTrackingTouch(SeekBar b) {
-                    if (mode == MODE_FRAME) regradeFrameForCorrection();    // Frame: chhorne par
-                }
+                @Override public void onStopTrackingTouch(SeekBar b) { }
             });
             box.addView(bar);
         }
-        new AlertDialog.Builder(this)
-                .setTitle(ColorGrade.customActive() ? "Color Correction  (ON)" : "Color Correction")
-                .setView(box)
-                .setPositiveButton("Done", null)
-                .setNeutralButton("Reset", (d, w) -> {
-                    ColorGrade.clearCustom();
-                    if (videoView != null) videoView.requestLookRedraw();
-                    if (mode == MODE_FRAME) regradeFrameForCorrection();
-                    Toast.makeText(this, "Color Correction reset", Toast.LENGTH_SHORT).show();
-                })
-                .show();
+
+        // ── Buttons: Reset + Close (koi "Done"/commit nahi) ──
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+        final Dialog dlg = new Dialog(this);
+        Button resetBtn = makeButton("Reset", 44, v -> {
+            ColorGrade.clearCustom();
+            if (videoView != null) videoView.requestCorrectionRedraw();
+            if (mode == MODE_FRAME) regradeFrameForCorrection();
+            for (int i = 0; i < 6; i++) {
+                st[i] = (i == 1 || i == 2) ? 1f : 0f;
+                heads[i].setText(labels[i] + ": " + fmtCorrection(i, st[i]));
+            }
+            Toast.makeText(this, "Color Correction reset", Toast.LENGTH_SHORT).show();
+        });
+        Button closeBtn = makeButton("Close", 44, v -> dlg.dismiss());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.setMarginStart(dp(10));
+        btnRow.addView(resetBtn, blp);
+        btnRow.addView(closeBtn, blp);
+        box.addView(btnRow);
+
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(box);
+        dlg.setCanceledOnTouchOutside(false);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0xF012141A));
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0f);            // video DIM NAHI — live impact dekhna hai
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
+        }
+        dlg.show();
+        if (w != null) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.gravity = Gravity.BOTTOM;
+            w.setAttributes(lp);
+        }
     }
 
     private String fmtCorrection(int idx, float v) {
@@ -3864,7 +3916,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                 if (region == null || region.getWidth() <= 0 || region.getHeight() <= 0) return;
                 if (region == bmp) region = bmp.copy(Bitmap.Config.ARGB_8888, false);   // cached frame kabhi recycle na ho
                 if (region == null) return;
-                Bitmap sharp = SharpScale.scale(region, dw, dh);
+                Bitmap sharp = SharpScale.scale(region, dw, dh, screenScale);   // v2.5.13: magnification-driven unsharp
                 region.recycle();
                 // v2.4.7 BUG 1: sharp null/invalid/recycled → overlay NAHI — normal frame rahe
                 if (sharp == null || sharp.isRecycled()
