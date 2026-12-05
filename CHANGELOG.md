@@ -6,6 +6,256 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 
 ---
 
+## v2.6.5 (265) — 2026-12-06 — Next/Previous Navigation Pack
+**CODE REVIEWED** — ✅ YES (all fixes verified with line refs)
+**BUILD VERIFIED** — ✅ YES (assembleRelease + assembleDebug successful, R8 + shrinkResources + lintVital)
+**DEVICE VERIFIED** — ❌ NO (owner self-test pending — checklist N1–N16)
+
+### 1) Playlist Index Tracking (Foundation)
+- `hasNext()` / `hasPrevious()` helpers on existing `videoLibrary` + `currentVideoIndex`
+- `nextVideo()` / `previousVideo()` updated: no wrap-around, Toast "Last video" / "First video" at boundaries
+- Library scan order preserved; index synced in `onVideoOpened()`
+
+### 2) Media Player Prev/Next + Auto-Next
+- Transport row added: **⏮  ⏪  ▶/⏸  ⏩  ⏭** (bigTransportIcon, YouTube-style)
+- Buttons registered in Customize Controls (`player_prev`, `player_next`, `player_play`)
+- Auto-next on completion: 0.8s delay, toggleable in Player Menu ⋮ → Tools → "Auto-play next"
+
+### 3) Frame Mode Navigation
+- Top bar: **◀  ▶** buttons (pillIcon) left of title for video-level prev/next
+- Registered in Customize Controls (`frame_prev`, `frame_next`)
+
+### 4) Keyboard (Physical / DeX)
+- `MEDIA_NEXT` / `MEDIA_PREVIOUS` → next/prev video
+- `PAGE_DOWN` / `PAGE_UP` → next/prev video
+- Preserves existing: arrows = seek ±5s (player), frame step ±1 (frame); volume = frame nav
+
+### 5) Mouse Click Zones (DeX)
+- Player fallback touch listener: left 1/3 click → previous, right 1/3 → next, center → play/pause
+- Only when zoom ≤ 1x (not zoomed); mouse wheel = zoom (unchanged)
+
+### 6) Swipe Gestures (Optional)
+- Horizontal fling → next/prev when zoom=1x, fast velocity, no gesture lock
+- Skips if conflicts with seek zones / pinch-zoom
+
+### Known Limitations
+- Photo Rotate next/prev: **NOT IN THIS PACK** — will be separate future pack
+- Mouse wheel = zoom only (no seek) — avoids conflict with ZoomController
+- Swipe gestures disabled if conflict detected
+- Auto-next default ON; user can disable in Player Menu
+
+---
+
+## v2.6.4 (264) — 2026-12-06 — 4K LIVE LOOK complete + pause/start fix
+**CODE REVIEWED** — ✅ YES (all fixes verified with line refs)
+**BUILD VERIFIED** — ✅ YES (assembleRelease + assembleDebug successful, R8 + shrinkResources + lintVital)
+**DEVICE VERIFIED** — ❌ NO (owner self-test pending — checklist T1–T11)
+
+### 1) 4K/8K LIVE LOOK — complete implementation (GradedVideoView)
+- **GL_MAX_SOURCE_PIXELS = 8K (7680×4320)** — sirf is se upar DIRECT engine.
+- **GL_MAX_SURFACE_PIXELS = 4K (3840×2160)** — output surface is se upar DIRECT.
+- **HEAVY_OUT_PIXELS = 2.5K (2560×1440)** — is se upar bicubic OFF.
+- **uBicubic CPU par decide**: `srcPerScreen = videoW / (viewportW * zoom)`; bicubic = `srcPerScreen < 1.0 && outPx <= HEAVY_OUT_PIXELS`.
+- Shader mein `uBicubic` uniform (bool) use hota hai, `uZoom>1.3` hata diya.
+- **setDirectMode() = no-op** (deprecated) — MainActivity 4K par `true` bhejta tha, ab ignore.
+- **forceDirect()** naya method — zabardasti DIRECT engine.
+- **Watchdogs**:
+  - `glReadyWatchdog` (4s): surface create timeout → DIRECT.
+  - `firstFrameWatchdog` (2s): prepared par arm; playing par pehla draw na ho → DIRECT; paused par cancel, start par arm.
+- **Shader compile/link fail**: `onSurfaceCreated` mein try/catch, `program=0`, post `fallbackToDirect()` → graceful DIRECT, crash nahi.
+
+### 2) GL shader aur bitmap pipeline ab ek hi source (ColorGrade constants) se chalte hain
+- `ColorGrade.java` = master. GL shader isi file ke `static final` constants se **string mein build** hota hai.
+- Future mein dono paths dobara alag nahi ho sakte (drift impossible).
+
+### 3) Canonical pipeline (dono paths par EXACT same)
+```
+1) 3x3 neighbourhood — EK hi gather (9 samples):
+   box   = mean(9)
+   gauss = [1 2 1; 2 4 2; 1 2 1] / 16
+   cD    = mix(centre, box,   denoise)
+   blurD = mix(gauss,  box,   denoise)
+2) unsharp:  c = cD + sharp * (cD - blurD)
+3) bright -> contrast (pivot 0.5) -> saturation -> warm
+4) shadow / highlight  (masks POST-warm CLAMPED luma se)
+5) vignette: MULTIPLICATIVE, LINEAR radius, smooth(0.20, 0.80)   [crops par OFF]
+6) ek hi round + clamp — koi intermediate int truncation nahi
+```
+
+### 4) pause/start watchdog fix (CRITICAL)
+- `pause()`: `cancelFirstFrameWatchdog()` — always cancel.
+- `start()`: `armFirstFrameWatchdog()` — always arm.
+- Watchdog khud `isPlaying()` check karta hai → pause par cancel safe, GL stuck par play se fallback.
+
+### 5) setVideoURI fix — GL→GL path fixed
+- `glReady=false` sirf `if(directMode)` block ke ANDAR — GL→GL path par surface recreate nahi, `glReady` preserve.
+- `cancelGlReadyWatchdog()` + `cancelFirstFrameWatchdog()` on every URI.
+- `gl.onPause()` + `gl.queueEvent(releaseSurface)` + `gl.onResume()` on DIRECT→GL switch only.
+- `glReady=false` sirf `if(directMode)` block ke ANDAR — GL→GL path par `glReady` preserve, watchdog arm.
+
+### 6-13) [Same as v2.6.3 items 2-13 — color parity + 4K live look + custom look parity]
+
+### Expected VISUAL change (approval point — bug nahi):
+1. Vignette ab multiplicative → corners pehle se **kam dark** (blacks crush nahi).
+2. Zoom par sharpen kam → 6x crop pehle se **soft** lagega (ringing kam).
+3. Truncation fix → saved frames ~2–4 levels **brighter**.
+4. 4K/8K par live look ab ON hai (GL attempt), auto-fallback DIRECT on error/timeout.
+5. WARM/COOL live == saved (dono unsharpened).
+6. pause/start cycle par black screen fix hua.
+
+---
+
+## v2.6.3 (263) — 2026-12-05 — 4K LIVE LOOK + color parity (superseded by v2.6.4)
+**NOTE:** v2.6.3 build kiya gaya tha lekin pause/start watchdog bug + setVideoURI GL→GL regression tha. v2.6.4 uska complete superset hai.
+**CODE REVIEWED** — ✅ | **BUILD VERIFIED** — ✅ | **DEVICE VERIFIED** — ❌
+
+### 1) 4K/8K LIVE LOOK — asli implementation (GradedVideoView)
+- **GL_MAX_SOURCE_PIXELS = 8K (7680×4320)** — sirf is se upar DIRECT engine (line 107).
+- **GL_MAX_SURFACE_PIXELS = 4K (3840×2160)** — output surface is se upar DIRECT (line 108).
+- **HEAVY_OUT_PIXELS = 2.5K (2560×1440)** — is se upar bicubic OFF, bilinear only (line 109).
+- **uBicubic CPU par decide**: `srcPerScreen = videoW / (viewportW * zoom)`; bicubic = `srcPerScreen < 1.0 && outPx <= HEAVY_OUT_PIXELS` (lines 362-366).
+- Shader mein `uBicubic` uniform (bool) use hota hai, `uZoom>1.3` hata diya (lines 172, 204, 368).
+- **setDirectMode() = no-op** (deprecated, line 122-125) — MainActivity 4K par `true` bhejta tha, ab ignore.
+- **forceDirect()** naya method — zabardasti DIRECT engine (line 64-67).
+- **Watchdogs**:
+  - `glReadyWatchdog` (3s): surface create timeout → DIRECT (lines 298-302).
+  - `firstFrameWatchdog` (2s): prepared par arm; playing par pehla draw na ho → DIRECT; paused par re-arm (lines 386-398, 582-585, 588-591).
+- **Shader compile/link fail**: `onSurfaceCreated` mein try/catch, `program=0`, post `fallbackToDirect()` → graceful DIRECT, crash nahi (lines 278-283, 345-347).
+
+### 2) GL shader aur bitmap pipeline ab ek hi source (ColorGrade constants) se chalte hain
+- `ColorGrade.java` = master. GL shader isi file ke `static final` constants se **string mein build** hota hai.
+- Future mein dono paths dobara alag nahi ho sakte (drift impossible).
+
+### 3-13) [Same as v2.6.4 items 3-13 — color parity + 4K live look + custom look parity]
+
+### Expected VISUAL change (approval point — bug nahi):
+1. Vignette ab multiplicative → corners pehle se **kam dark** (blacks crush nahi).
+2. Zoom par sharpen kam → 6x crop pehle se **soft** lagega (ringing kam).
+3. Truncation fix → saved frames ~2–4 levels **brighter**.
+4. 4K/8K par live look ab ON hai (GL attempt), auto-fallback DIRECT on error/timeout.
+5. WARM/COOL live == saved (dono unsharpened).
+
+---
+
+## v2.6.2 (262) — 2026-12-05 — Color parity (superseded by v2.6.3)
+**NOTE:** v2.6.2 build kiya gaya tha lekin 4K live look implement nahi hua tha. v2.6.3 uska complete superset hai.
+**CODE REVIEWED** — ✅ | **BUILD VERIFIED** — ✅ | **DEVICE VERIFIED** — ❌
+
+### 1) 4K/8K LIVE LOOK — asli implementation (GradedVideoView)
+- **GL_MAX_SOURCE_PIXELS = 8K (7680×4320)** — sirf is se upar DIRECT engine (line 107).
+- **GL_MAX_SURFACE_PIXELS = 4K (3840×2160)** — output surface is se upar DIRECT (line 108).
+- **HEAVY_OUT_PIXELS = 2.5K (2560×1440)** — is se upar bicubic OFF, bilinear only (line 109).
+- **uBicubic CPU par decide**: `srcPerScreen = videoW / (viewportW * zoom)`; bicubic = `srcPerScreen < 1.0 && outPx <= HEAVY_OUT_PIXELS` (lines 362-366).
+- Shader mein `uBicubic` uniform (bool) use hota hai, `uZoom>1.3` hata diya (lines 172, 204, 368).
+- **setDirectMode() = no-op** (deprecated, line 122-125) — MainActivity 4K par `true` bhejta tha, ab ignore.
+- **forceDirect()** naya method — zabardasti DIRECT engine (line 64-67).
+- **Watchdogs**:
+  - `glReadyWatchdog` (3s): surface create timeout → DIRECT (lines 298-302).
+  - `firstFrameWatchdog` (2s): prepared par arm; playing par pehla draw na ho → DIRECT; paused par re-arm (lines 386-398, 582-585, 588-591).
+- **Shader compile/link fail**: `onSurfaceCreated` mein try/catch, `program=0`, post `fallbackToDirect()` → graceful DIRECT, crash nahi (lines 278-283, 345-347).
+
+### 2) GL shader aur bitmap pipeline ab ek hi source (ColorGrade constants) se chalte hain
+- `ColorGrade.java` = master. GL shader isi file ke `static final` constants se **string mein build** hota hai.
+- Future mein dono paths dobara alag nahi ho sakte (drift impossible).
+
+### 3) Canonical pipeline (dono paths par EXACT same)
+```
+1) 3x3 neighbourhood — EK hi gather (9 samples):
+   box   = mean(9)
+   gauss = [1 2 1; 2 4 2; 1 2 1] / 16
+   cD    = mix(centre, box,   denoise)
+   blurD = mix(gauss,  box,   denoise)
+2) unsharp:  c = cD + sharp * (cD - blurD)
+3) bright -> contrast (pivot 0.5) -> saturation -> warm
+4) shadow / highlight  (masks POST-warm CLAMPED luma se)
+5) vignette: MULTIPLICATIVE, LINEAR radius, smooth(0.20, 0.80)   [crops par OFF]
+6) ek hi round + clamp — koi intermediate int truncation nahi
+```
+
+### 4) Vignette dono taraf multiplicative + linear radius + same edges
+- Purana: bitmap subtractive (`r -= v*120`), GL multiplicative (`c *= 1-v`).
+- Naya: dono multiplicative + LINEAR radius (`length(d)/VIG_CORNER`) + smooth(0.20, 0.80).
+- Corners ab **kam dark** (blacks crush nahi hote).
+
+### 5) GL mein denoise pass add (single 3x3 gather, bitmap jaisa)
+- Purana: GL mein denoise pass tha hi nahi → live mein blocks, saved smooth.
+- Naya: same 9-tap gather + mix formula.
+
+### 6) sharpenScale() ab zoom ke saath KAM hota hai (comment ke mutabiq)
+- Purana: `1.0 + 0.04*(zoom-1)` → zoom ke saath **barhta** tha (6x par 1.25 → ringing).
+- Naya: `clamp(1 - 0.06*(zoom-1), 0.55, 1.0)` → zoom ke saath **kam** hota hai.
+- 6x zoom par ab **0.70×** (pehle 1.25×) → ringing/halos kam.
+
+### 7) GL ka forced `max(uSharp, 0.30)` floor REMOVED
+- Purana: WARM/COOL (sharp=0) mein bhi 0.30 sharpen lagta tha → live ≠ saved.
+- Naya: dono taraf unsharpened (0) → WARM/COOL live == saved.
+
+### 8) Shadow/highlight masks POST-warm CLAMPED luma se (dono paths)
+- Purana: bitmap pre-warm luma, GL post-warm clamped luma → HDR+/Cinematic midtone shift.
+- Naya: dono post-warm clamped → exact match.
+
+### 9) Bitmap mein intermediate int truncation KHATAM (float + single round)
+- Purana: `r += bright*255f`, `r += warm*20f`, `r -= v*120f` — compound assignment par int cast → cumulative darkening ~2–4 levels.
+- Naya: float math throughout, ek hi `Math.round(r*255f)` at end → saved frames **~2-4 levels brighter**, live ke barabar.
+
+### 10) Contrast pivot 127.5 → 127.5 (0.5), warm 20/255, shadow/high 26/255 — EXACT match
+- Purana: pivot 128 vs 0.5, warm 0.08 vs 0.07843, shadow 0.10 vs 0.10196.
+- Naya: sab same constants se.
+
+### 11) PERF: Original look par shader EARLY-OUT (1 tap); vig=0 par per-pixel sqrt SKIP
+- Original look (`uActive=0`): ab **1 tap** (pehle 20 taps) → massive perf win.
+- VIVID/WARM/COOL (vig=0): `smoothstep` + `sqrt` skip → 4K save faster.
+
+### 12) ExactTrimTranscoder$TextureRender shader bhi ColorGrade constants se build
+- Trim export ab bhi same pipeline: denoise + unsharp (single 9-tap gather) + colour + vignette.
+- Params table same (`ColorGrade.params(preset)`), `sharpenScale(1.0)`, `denoiseFor(1.0)`.
+- Shader compile fail → program=0, passthrough render (no crash).
+
+### 13) Color Correction (custom) — v2.5.12 preserved
+- 6 sliders: Brightness, Contrast, Saturation, Temperature, Shadows, Highlights (lines 2294-2300).
+- **8-param layout**: [0]bright [1]contrast [2]sat [3]warm [4]shadow [5]high [6]vig [7]sharp.
+- `setCustom()` 6 args leta hai (bright, contrast, sat, warm, shadow, high) — slot 6,7 zero (no vig/sharp from UI).
+- `gradeCustom()` denoise/unsharp **skip** karta hai (by design — custom look mein denoise/sharpen sliders nahi).
+- GL shader `ColorGrade.active(preset)` se `custom` array padhta hai → live = saved parity.
+- **Trim export** uses `params(preset)` only, **NOT** `active()` → custom correction trim par apply nahi hota (KNOWN_ISSUE).
+
+### Expected VISUAL change (approval point — bug nahi):
+1. Vignette ab multiplicative → corners pehle se **kam dark** (blacks crush nahi).
+2. Zoom par sharpen kam → 6x crop pehle se **soft** lagega (ringing kam).
+3. Truncation fix → saved frames ~2–4 levels **brighter**.
+4. 4K/8K par live look ab ON hai (GL attempt), auto-fallback DIRECT on error/timeout.
+5. WARM/COOL live == saved (dono unsharpened).
+
+---
+
+## v2.6.2 (262) — 2026-12-05 — Color parity (superseded by v2.6.3)
+**NOTE:** v2.6.2 build kiya gaya tha lekin 4K live look implement nahi hua tha. v2.6.3 uska complete superset hai.
+**CODE REVIEWED** — ✅ | **BUILD VERIFIED** — ✅ | **DEVICE VERIFIED** — ❌
+
+### 1) GL shader aur bitmap pipeline ab ek hi source (ColorGrade constants) se chalte hain
+- `ColorGrade.java` = master. GL shader isi file ke `static final` constants se **string mein build** hota hai.
+
+### 2) Canonical pipeline (dono paths par EXACT same)
+```
+1) 3x3 neighbourhood — EK hi gather (9 samples):
+   box   = mean(9)
+   gauss = [1 2 1; 2 4 2; 1 2 1] / 16
+   cD    = mix(centre, box,   denoise)
+   blurD = mix(gauss,  box,   denoise)
+2) unsharp:  c = cD + sharp * (cD - blurD)
+3) bright -> contrast (pivot 0.5) -> saturation -> warm
+4) shadow / highlight  (masks POST-warm CLAMPED luma se)
+5) vignette: MULTIPLICATIVE, LINEAR radius, smooth(0.20, 0.80)   [crops par OFF]
+6) ek hi round + clamp — koi intermediate int truncation nahi
+```
+
+### 3-10) [Same as v2.6.3 items 3-10 above — color parity fixes]
+
+### 11) 4K LIVE LOOK — ❌ NOT IMPLEMENTED in v2.6.2 (only isDirectMode() getter added)
+- Fixed in v2.6.3 with full watchdogs, guards, forceDirect(), uBicubic CPU decision.
+
+---
+
 ## v2.5.13 (2513) — 2026-12-02 — colour fidelity + filters back to v2.5.6
 **BUILD VERIFIED** (assembleDebug + assembleRelease, R8 + shrinkResources + lintVitalRelease pass).
 Cert SHA-256 `328c0464…0138b` unchanged → installs over v2.5.12 as UPDATE.

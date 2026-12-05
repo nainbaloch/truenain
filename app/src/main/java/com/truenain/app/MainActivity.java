@@ -43,6 +43,7 @@ import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MotionEvent;
@@ -367,6 +368,21 @@ public class MainActivity extends Activity {
     private final ArrayList<Uri> videoLibrary = new ArrayList<>();
     private int preferredLibraryMode = MODE_PLAYER;
     private int currentVideoIndex = -1;
+
+    /** Returns true if there's a next video in the library. */
+    private boolean hasNext() {
+        return currentVideoIndex >= 0 && currentVideoIndex < videoLibrary.size() - 1;
+    }
+
+    /** Returns true if there's a previous video in the library. */
+    private boolean hasPrevious() {
+        return currentVideoIndex > 0;
+    }
+
+    /** Auto-play next video when current ends (toggleable in Player Menu). */
+    private boolean autoNextEnabled = true;
+    private Runnable autoNextRunnable = null;
+
     private final Runnable playerControlsAutoHide = () -> {
         if (mode == MODE_PLAYER && videoView != null && playerPrepared)
             setPlayerControlsVisible(false);
@@ -1447,16 +1463,28 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
 
     private void previousVideo() {
         if (videoLibrary.isEmpty()) return;
+        // Cancel any pending auto-next
+        if (autoNextRunnable != null) { ui.removeCallbacks(autoNextRunnable); autoNextRunnable = null; }
         if (currentVideoIndex < 0) currentVideoIndex = Math.max(0, videoLibrary.indexOf(currentUri));
-        currentVideoIndex = (currentVideoIndex - 1 + videoLibrary.size()) % videoLibrary.size();
+        if (!hasPrevious()) {
+            Toast.makeText(this, "First video", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        currentVideoIndex--;
         pendingMode = MODE_PLAYER;
         openVideo(videoLibrary.get(currentVideoIndex), 0L, true);
     }
 
     private void nextVideo() {
         if (videoLibrary.isEmpty()) return;
+        // Cancel any pending auto-next
+        if (autoNextRunnable != null) { ui.removeCallbacks(autoNextRunnable); autoNextRunnable = null; }
         if (currentVideoIndex < 0) currentVideoIndex = Math.max(0, videoLibrary.indexOf(currentUri));
-        currentVideoIndex = (currentVideoIndex + 1) % videoLibrary.size();
+        if (!hasNext()) {
+            Toast.makeText(this, "Last video", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        currentVideoIndex++;
         pendingMode = MODE_PLAYER;
         openVideo(videoLibrary.get(currentVideoIndex), 0L, true);
     }
@@ -1713,6 +1741,19 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                     @Override public void onLongPress(MotionEvent e) {
                         if (!gestureLocked) setHoldSlow(true);
                     }
+                    // Swipe gestures for next/prev video (optional, low priority)
+                    // Only triggers when not zoomed, horizontal + fast, and no gesture lock
+                    @Override public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                        if (gestureLocked) return false;
+                        if (playerZc != null && playerZc.getZoom() > 1.001f) return false; // zoomed = pan
+                        float dx = e2.getX() - e1.getX();
+                        float dy = e2.getY() - e1.getY();
+                        if (Math.abs(dx) > Math.abs(dy) && Math.abs(vx) > 2000f) { // fast horizontal
+                            if (dx < 0 && hasNext()) { nextVideo(); return true; }
+                            if (dx > 0 && hasPrevious()) { previousVideo(); return true; }
+                        }
+                        return false;
+                    }
                 });
         final float[] lastPanX = {0f}, lastPanY = {0f};
         // Seek-storm fix: throttle scrub seeks (one per 150 ms, snap to keyframe) and
@@ -1727,6 +1768,19 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         View.OnTouchListener oldPlayerTouch = (v, ev) -> {
             gestures.onTouchEvent(ev);
             int a = ev.getActionMasked();
+            
+            // Mouse click zones for DeX: left 1/3 = prev video, right 1/3 = next video, center = play/pause
+            boolean isMouse = (ev.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0;
+            if (isMouse && playerZc != null && playerZc.getZoom() <= 1.001f) {
+                float x = ev.getX();
+                float w = v.getWidth();
+                if (a == MotionEvent.ACTION_UP) {
+                    if (x < w / 3f) { previousVideo(); return true; }
+                    if (x > w * 2f / 3f) { nextVideo(); return true; }
+                    // Center third falls through to tap handler (toggle controls)
+                }
+            }
+            
             if (a == MotionEvent.ACTION_DOWN) {
                 lastPanX[0] = ev.getX(); lastPanY[0] = ev.getY();
                 downX[0] = ev.getX();
@@ -1901,6 +1955,10 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         videoView.setOnCompletionListener(mp -> {
             updatePlayerPlayButton();
             setPlayerControlsVisible(true);
+            if (autoNextEnabled && hasNext()) {
+                autoNextRunnable = () -> nextVideo();
+                ui.postDelayed(autoNextRunnable, 800);
+            }
         });
         videoView.setOnErrorListener((mp, what, extra) -> {
             // v2.4.7 BUG 3: asli error LOG + toast (what/extra + codec/res/fps) —
@@ -2033,6 +2091,39 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         seekRow.addView(playerDuration,durLp);
         box.addView(seekRow);
 
+        // Transport row: ⏮ ⏪ ▶/⏸ ⏩ ⏭ (YouTube-style center row).
+        LinearLayout transportRow = new LinearLayout(this);
+        transportRow.setOrientation(LinearLayout.HORIZONTAL);
+        transportRow.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+        transportRow.setPadding(0, dp(8), 0, dp(4));
+
+        Button prevVid = bigTransportIcon("⏮", v -> previousVideo());
+        prevVid.setContentDescription("Previous video");
+        registerControl("player_prev", prevVid);
+
+        Button rewind5 = bigTransportIcon("⏪", v -> seekPlayerBy(-5000L));
+        rewind5.setContentDescription("Rewind 5 seconds");
+
+        playerPlayButton = bigTransportIcon("▶", v -> togglePlayer());
+        playerPlayButton.setContentDescription("Play or pause");
+        registerControl("player_play", playerPlayButton);
+
+        Button forward5 = bigTransportIcon("⏩", v -> seekPlayerBy(5000L));
+        forward5.setContentDescription("Forward 5 seconds");
+
+        Button nextVid = bigTransportIcon("⏭", v -> nextVideo());
+        nextVid.setContentDescription("Next video");
+        registerControl("player_next", nextVid);
+
+        transportRow.addView(prevVid);
+        transportRow.addView(rewind5);
+        transportRow.addView(playerPlayButton);
+        transportRow.addView(forward5);
+        transportRow.addView(nextVid);
+
+        box.addView(transportRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         // Glass pills row: ▣ FRAME + 📷 (left) — 1.0x ↻ 🔒 (right).  ±5 buttons gone
         // (double-tap zones replace them — YouTube standard).
         LinearLayout pills = new LinearLayout(this);
@@ -2040,16 +2131,12 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         pills.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout leftPill = glassPill();
-        // Play/Pause neeche pill mein — screen ke beech mein koi button nahi (user request).
-        playerPlayButton = pillIcon("▶", v -> togglePlayer());
-        playerPlayButton.setContentDescription("Play or pause");
-        registerControl("player_play", playerPlayButton);
+        // Frame mode + screenshot in left pill (play/pause is in transport row above).
         Button frame = pillIcon("▣", v -> switchMode(MODE_FRAME));
         frame.setContentDescription("Frame mode");
         registerControl("player_frame", frame);
         Button shot = pillIcon("📷", v -> savePlayerScreenshot());
         shot.setContentDescription("Save screenshot");
-        leftPill.addView(playerPlayButton, new LinearLayout.LayoutParams(dp(46), dp(40)));
         leftPill.addView(frame, new LinearLayout.LayoutParams(dp(46), dp(40)));
         leftPill.addView(shot, new LinearLayout.LayoutParams(dp(46), dp(40)));
         pills.addView(leftPill, new LinearLayout.LayoutParams(
@@ -2269,7 +2356,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         if (mode != MODE_FRAME || currentBitmap == null || currentBitmap.isRecycled() || viewer == null) return;
         final Bitmap orig = currentBitmap;
         getDecoder().execute(() -> {
-            Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(orig, 1f, true) : null;
+            Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(orig, 1f, true)
+                                    : (frameGradePreset > 0) ? ColorGrade.grade(orig, frameGradePreset, 1f, true) : null;
             ui.post(() -> {
                 if (isDestroyed() || viewer == null) return;
                 Bitmap newShown = (graded != null && !graded.isRecycled()) ? graded : null;
@@ -2478,6 +2566,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
 
     private void togglePlayer() {
         if (videoView == null || !playerPrepared) return;
+        // Cancel any pending auto-next
+        if (autoNextRunnable != null) { ui.removeCallbacks(autoNextRunnable); autoNextRunnable = null; }
         if (slowActive) {
             slowPlaying = !slowPlaying;
             ui.removeCallbacks(slowFrameTick);
@@ -2516,6 +2606,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
 
     private void seekPlayerBy(long deltaMs) {
         if (videoView == null || !playerPrepared || mediaPlayer == null) return;
+        // Cancel any pending auto-next
+        if (autoNextRunnable != null) { ui.removeCallbacks(autoNextRunnable); autoNextRunnable = null; }
         // Robust position read: kuch devices paused/buffering par getCurrentPosition()
         // = 0 dete hain — seekbar progress fallback us quirk ko neutral karta hai.
         long cur = videoView.getCurrentPosition();
@@ -3136,6 +3228,8 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
             }
             return true;
         });
+        tools.add(autoNextEnabled ? "Disable Auto-play Next" : "Enable Auto-play Next")
+                .setOnMenuItemClickListener(i -> { autoNextEnabled = !autoNextEnabled; return true; });
 
         popup.setOnDismissListener(m -> { if (controlsVisible) schedulePlayerControlsHide(); });
         popup.show();
@@ -3252,6 +3346,17 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         back.setContentDescription("Back");
         registerControl("top_back", back);
         row.addView(back, new LinearLayout.LayoutParams(dp(42), dp(40)));
+
+        // Prev/Next video navigation buttons
+        Button prevV = pillIcon("◀", v -> previousVideo());
+        prevV.setContentDescription("Previous video");
+        registerControl("frame_prev", prevV);
+        row.addView(prevV, new LinearLayout.LayoutParams(dp(42), dp(40)));
+
+        Button nextV = pillIcon("▶", v -> nextVideo());
+        nextV.setContentDescription("Next video");
+        registerControl("frame_next", nextV);
+        row.addView(nextV, new LinearLayout.LayoutParams(dp(42), dp(40)));
 
         TextView title = text(currentName == null ? "FRAME MODE" : currentName, 13, Color.WHITE, true);
         title.setSingleLine(true);
@@ -4039,7 +4144,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                     if (bmp != null && !bmp.isRecycled()
                             && (ColorGrade.customActive() || frameGradePreset > 0)) {
                         Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(bmp, 1f, true)
-                                : ColorGrade.grade(bmp, frameGradePreset);
+                                : ColorGrade.grade(bmp, frameGradePreset, 1f, true);
                         if (graded != bmp) toShow = graded;
                     }
                     final Bitmap show = toShow;
@@ -4253,11 +4358,18 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         getSaver().execute(() -> {
             String message;
             try {
+                // Apply ColorGrade (custom look or preset) — same as screenshot
+                Bitmap graded = bmp;
+                if (ColorGrade.customActive() || frameGradePreset > 0) {
+                    graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(bmp, 1f, true)
+                            : ColorGrade.grade(bmp, frameGradePreset, 1f, true);
+                }
                 // Apply picture rotation to the saved bitmap so saved orientation
                 // matches the preview (videoRotation + pictureRotation).
-                Bitmap rotatedBmp = applyRotationToBitmap(bmp, getEffectivePictureRotation());
+                Bitmap rotatedBmp = applyRotationToBitmap(graded, getEffectivePictureRotation());
+                if (graded != bmp && !graded.isRecycled()) graded.recycle();
                 writePng(rotatedBmp, idx);
-                if (rotatedBmp != bmp && !rotatedBmp.isRecycled()) rotatedBmp.recycle();
+                if (rotatedBmp != graded && !rotatedBmp.isRecycled()) rotatedBmp.recycle();
                 message = "Saved frame " + (idx + 1) + " → Pictures/TRUE NAIN";
             } catch (IOException | RuntimeException e) {
                 message = "Save failed: " + e.getMessage();
@@ -4637,11 +4749,38 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                     try {
                         if (output != null) try (OutputStream stream = getContentResolver().openOutputStream(output)) {
                             if (stream == null) throw new IOException("Could not open output");
-                            success = exportSource.writeFrame(frameIndex, stream, png, exportRotation);
+                            // Apply ColorGrade (custom look or preset) before writing — same as live/screenshot
+                            Bitmap bmp = exportSource.getFrame(frameIndex);
+                            if (bmp != null && !bmp.isRecycled()) {
+                                Bitmap graded = bmp;
+                                if (ColorGrade.customActive() || frameGradePreset > 0) {
+                                    graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(bmp, 1f, true)
+                                            : ColorGrade.grade(bmp, frameGradePreset, 1f, true);
+                                }
+                                // Apply rotation
+                                int rot = ((exportRotation % 360) + 360) % 360;
+                                Bitmap rotatedBmp = graded;
+                                if (rot != 0) {
+                                    try {
+                                        Matrix m = new Matrix();
+                                        m.postRotate(rot);
+                                        Bitmap rotated = Bitmap.createBitmap(graded, 0, 0,
+                                                graded.getWidth(), graded.getHeight(), m, true);
+                                        if (rotated != null) rotatedBmp = rotated;
+                                    } catch (OutOfMemoryError ignored) {
+                                        rotatedBmp = graded;
+                                    }
+                                }
+                                success = rotatedBmp.compress(png ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG,
+                                        png ? 100 : 94, stream);
+                                if (graded != bmp && !graded.isRecycled()) graded.recycle();
+                                if (rotatedBmp != graded && !rotatedBmp.isRecycled()) rotatedBmp.recycle();
+                            }
                             if (!success && !exportCancelled) {
                                 exportSource.close();
                                 exportSource = FrameSource.openFull(getApplicationContext(), exportUri);
                                 if (frameIndex < exportSource.frameCount) {
+                                    // Retry without grading (fallback)
                                     success = exportSource.writeFrame(frameIndex, stream, png, exportRotation);
                                 }
                             }                        }
@@ -4686,6 +4825,23 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        // Media keys for next/previous video (DeX / physical keyboard)
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+            nextVideo();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+            previousVideo();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_PAGE_DOWN) {
+            nextVideo();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_PAGE_UP) {
+            previousVideo();
+            return true;
+        }
         // Fine Rotate mode — ← → keys se 1° rotate (DeX/mouse/keyboard)
         if (fineRotateMode
                 && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
