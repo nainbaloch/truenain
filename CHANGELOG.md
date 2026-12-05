@@ -6,6 +6,41 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 
 ---
 
+## v2.6.7 (2607) — 2026-12-06 — Photo Editor bug-fix pack + Next/Prev in editor
+**CODE REVIEWED** — ✅ YES (each fix verified against the v2.6.7 source)
+**BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
+**DEVICE VERIFIED** — ❌ NO (owner self-test pending — checklist P1–P12 below)
+
+Base: v2.6.5 (commit `90995fd`) — built in an isolated worktree so the parallel
+v2.6.6 work (GL/ColorGrade/Trim in flight) stayed untouched.
+
+### Photo Editor (full-screen) — 7 big bugs fixed
+1. **FIT-TO-SCREEN** — image hamesha screen mein fit hoti hai (`fitScale` +
+   `computeFit()`); pehle native pixel size se top-left se dikhti thi.
+2. **SAVE = WYSIWYG** — crop ab VIEW-SPACE → PHOTO-SPACE inverse matrix se nikalta
+   hai (`Matrix.invert()` + `mapRect`), jo screen par dikhta hai wahi save hota hai;
+   zoom-out par khaali kinare nahi (min zoom = fit, `clampScale` ≥ 1).
+3. **EXIF** — `android.media.ExifInterface` se orientation padhi jati hai aur decode
+   ke baad pixels mein bake hoti hai → Samsung photos sideways nahi khulengi.
+4. **DOUBLE-SAVE** — `saving` guard + buttons disable → 2 save thread nahi, image skip nahi.
+5. **CRASH DURING SAVE** — save ke dauran rotate/reset/zoom/next/touch block; bitmap
+   recycle nahi hota (`onDestroy` bhi saving state check karta hai).
+6. **MEMORY LEAK** — next/prev image par purane bitmap RECYCLE (pehle ~26 MB/image leak).
+7. **RESOLUTION** — pehle full-res decode; memory na bane par hi 4096px fallback AUR
+   user ko toast se BATAYA jata hai. Save ab JPEG 95 (chhoti file; PNG sirf alpha wale image).
+
+### Naya: Photo Editor mein ◀ Previous / ▶ Next
+- Bottom row mein ◀ ▶ buttons (multi-select mein images ke beech jump, bina save).
+- End par disabled; unsaved edits par toast ("changes save nahi hue").
+
+### Chhote fixes
+- `promptGalleryRotateAngle()` + `rotateGalleryPhoto()` REMOVED (dead code — rotate/zoom/save
+  ab PhotoEditorActivity karta hai).
+- `SOURCE_SHA256.txt` regenerated (naye files ke saath).
+- `docs/mapping/2.6.7/mapping.txt` (R8 mapping) added.
+
+---
+
 ## v2.6.5 (265) — 2026-12-06 — Next/Previous Navigation Pack
 **CODE REVIEWED** — ✅ YES (all fixes verified with line refs)
 **BUILD VERIFIED** — ✅ YES (assembleRelease + assembleDebug successful, R8 + shrinkResources + lintVital)

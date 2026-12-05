@@ -126,9 +126,20 @@
             android:gravity="center_vertical"
             android:layout_marginTop="4dp">
 
+            <!-- v2.6.7: Previous / Next -->
+            <ImageView
+                android:id="@+id/btnPrev"
+                android:layout_width="48dp"
+                android:layout_height="52dp"
+                android:src="@drawable/ic_prev"
+                android:scaleType="fitCenter"
+                android:padding="12dp"
+                android:background="@drawable/ripple_dark"
+                android:contentDescription="Previous photo" />
+
             <ImageView
                 android:id="@+id/btnReset"
-                android:layout_width="52dp"
+                android:layout_width="48dp"
                 android:layout_height="52dp"
                 android:src="@drawable/ic_reset"
                 android:scaleType="fitCenter"
@@ -140,13 +151,23 @@
 
             <ImageView
                 android:id="@+id/btnSave"
-                android:layout_width="60dp"
+                android:layout_width="56dp"
                 android:layout_height="52dp"
                 android:src="@drawable/ic_save"
                 android:scaleType="fitCenter"
                 android:padding="14dp"
                 android:background="@drawable/ripple_accent"
                 android:contentDescription="Save edited photo" />
+
+            <ImageView
+                android:id="@+id/btnNext"
+                android:layout_width="48dp"
+                android:layout_height="52dp"
+                android:src="@drawable/ic_next"
+                android:scaleType="fitCenter"
+                android:padding="12dp"
+                android:background="@drawable/ripple_dark"
+                android:contentDescription="Next photo" />
 
         </LinearLayout>
 
