@@ -15,6 +15,13 @@
             android:name=".TrimActivity"
             android:exported="false"
             android:screenOrientation="unspecified" />
+        <!-- v2.6.1: full-screen photo editor (rotate + zoom + save, gallery se) -->
+        <activity
+            android:name=".PhotoEditorActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

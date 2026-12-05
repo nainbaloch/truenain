@@ -1409,8 +1409,17 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_GALLERY_ROTATE) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                promptGalleryRotateAngle(data.getData());
+            // v2.6.1: gallery se 1 ya kai images → full-screen Photo Editor
+            // (rotate + zoom + save, phir agla image).
+            if (resultCode == RESULT_OK && data != null) {
+                ArrayList<Uri> picked = new ArrayList<>();
+                if (data.getClipData() != null) {
+                    for (int i = 0; i < data.getClipData().getItemCount(); i++)
+                        picked.add(data.getClipData().getItemAt(i).getUri());
+                } else if (data.getData() != null) {
+                    picked.add(data.getData());
+                }
+                if (!picked.isEmpty()) launchPhotoEditor(picked, 0);
             }
             return;
         }
@@ -4331,10 +4340,13 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         Button custom = makeButton("CUSTOM FRAME RANGE / SELECTION", 56, v -> exportFrameDialog(true));
         registerControl("extract_custom", custom);
         root.addView(custom);
-        // Photo Rotate (Samsung orientation fix): sets the manual rotation that the
-        // shared orientation pipeline applies to every exported frame.
-        Button rotate = makeButton("⟲ PHOTO ROTATE", 56, v -> showPhotoRotateDialog());
-        registerControl("extract_rotate", rotate);
+        // v2.6.1 (user order): PHOTO EDITOR = gallery kholta hai → full-screen editor
+        // (rotate + zoom + save, phir agla image). Video-export rotation alag button.
+        Button photoEdit = makeButton("🖼 PHOTO EDITOR (GALLERY)", 56, v -> launchGalleryRotatePicker());
+        registerControl("extract_rotate", photoEdit);
+        root.addView(photoEdit);
+        // Rotate exported video frames (Samsung orientation fix) — alag rakha.
+        Button rotate = makeButton("⟲ ROTATE EXPORTED FRAMES", 56, v -> showPhotoRotateDialog());
         root.addView(rotate);
         extractorRotateStatus = text("", 12, COLOR_MUTED, false);
         updateExtractorRotateStatus();
@@ -4355,27 +4367,22 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
      * Pictures/TRUE NAIN — the original is never modified).
      */
     private void showPhotoRotateDialog() {
-        CharSequence[] options;
-        if (uiSource != null) {
-            options = new CharSequence[]{
-                    "↶ Rotate Left 90°  (video frames + exports)",
-                    "↷ Rotate Right 90°  (video frames + exports)",
-                    "↻ Rotate 180°  (video frames + exports)",
-                    "⟲ Reset Rotation",
-                    "🖼 Rotate a Gallery photo…" };
-        } else {
-            options = new CharSequence[]{ "🖼 Rotate a Gallery photo…" };
+        if (uiSource == null) {
+            Toast.makeText(this, "Open a video first", Toast.LENGTH_SHORT).show();
+            return;
         }
+        // v2.6.1: gallery-photo rotate ab apna button (PHOTO EDITOR) hai — yahan
+        // sirf VIDEO frames/export rotation.
+        CharSequence[] options = {
+                "↶ Rotate Left 90°  (video frames + exports)",
+                "↷ Rotate Right 90°  (video frames + exports)",
+                "↻ Rotate 180°  (video frames + exports)",
+                "⟲ Reset Rotation" };
         new AlertDialog.Builder(this)
-                .setTitle("Photo Rotate  ·  current export rotation: "
-                        + (uiSource != null ? getEffectivePictureRotation() + "°" : "—"))
+                .setTitle("Rotate exported frames  ·  current: "
+                        + getEffectivePictureRotation() + "°")
                 .setItems(options, (d, which) -> {
-                    // Shift the index so the LAST item is always the gallery picker,
-                    // whether or not video-rotation options are shown.
-                    int op = uiSource != null ? which : which + 4;
-                    if (op == 4) { launchGalleryRotatePicker(); return; }
-                    if (uiSource == null) return;
-                    switch (op) {
+                    switch (which) {
                         case 0: rotatePicture(-90); break;
                         case 1: rotatePicture(90); break;
                         case 2: rotatePicture(180); break;
@@ -4392,10 +4399,27 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("image/*");
+        // v2.6.1: multi-select — ek saath kai photos chun sakte hain, editor
+        // mein save ke baad agla image khul jata hai.
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i, REQ_GALLERY_ROTATE);
+    }
+
+    /** v2.6.1: picked images → full-screen Photo Editor activity. */
+    private void launchPhotoEditor(ArrayList<Uri> uris, int index) {
+        ArrayList<String> asStrings = new ArrayList<>();
+        for (Uri u : uris) {
+            asStrings.add(u.toString());
+            try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (RuntimeException ignored) {}
+        }
+        Intent i = new Intent(this, PhotoEditorActivity.class);
+        i.putStringArrayListExtra("uris", asStrings);
+        i.putExtra("index", index);
+        startActivity(i);
     }
 
     private void promptGalleryRotateAngle(final Uri src) {

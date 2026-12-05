@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF121212">
+
+    <ImageView
+        android:id="@+id/editorImageView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="matrix"
+        android:contentDescription="Photo editor preview" />
+
+    <!-- Top bar: close + name + counter -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="16dp"
+        android:paddingBottom="8dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:background="#80000000">
+
+        <ImageView
+            android:id="@+id/btnClose"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:src="@drawable/ic_close"
+            android:scaleType="fitCenter"
+            android:padding="12dp"
+            android:background="@drawable/ripple_dark"
+            android:contentDescription="Close" />
+
+        <TextView
+            android:id="@+id/editorTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/editorCounter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:textColor="#B3FFFFFF"
+            android:textSize="13sp" />
+
+    </LinearLayout>
+
+    <!-- Bottom controls: rotate / zoom on one side, reset + save on other -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:background="#80000000">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:layout_marginBottom="12dp">
+
+            <ImageView
+                android:id="@+id/btnRotateLeft"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:src="@drawable/ic_rotate_left"
+                android:scaleType="fitCenter"
+                android:padding="16dp"
+                android:background="@drawable/ripple_dark"
+                android:contentDescription="Rotate left 90 degrees" />
+
+            <Space android:layout_width="14dp" android:layout_height="1dp" />
+
+            <ImageView
+                android:id="@+id/btnZoomOut"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:src="@drawable/ic_zoom_out"
+                android:scaleType="fitCenter"
+                android:padding="16dp"
+                android:background="@drawable/ripple_dark"
+                android:contentDescription="Zoom out" />
+
+            <Space android:layout_width="14dp" android:layout_height="1dp" />
+
+            <ImageView
+                android:id="@+id/btnZoomIn"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:src="@drawable/ic_zoom_in"
+                android:scaleType="fitCenter"
+                android:padding="16dp"
+                android:background="@drawable/ripple_dark"
+                android:contentDescription="Zoom in" />
+
+            <Space android:layout_width="14dp" android:layout_height="1dp" />
+
+            <ImageView
+                android:id="@+id/btnRotateRight"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:src="@drawable/ic_rotate_right"
+                android:scaleType="fitCenter"
+                android:padding="16dp"
+                android:background="@drawable/ripple_dark"
+                android:contentDescription="Rotate right 90 degrees" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="4dp">
+
+            <ImageView
+                android:id="@+id/btnReset"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:src="@drawable/ic_reset"
+                android:scaleType="fitCenter"
+                android:padding="14dp"
+                android:background="@drawable/ripple_dark"
+                android:contentDescription="Reset" />
+
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/btnSave"
+                android:layout_width="60dp"
+                android:layout_height="52dp"
+                android:src="@drawable/ic_save"
+                android:scaleType="fitCenter"
+                android:padding="14dp"
+                android:background="@drawable/ripple_accent"
+                android:contentDescription="Save edited photo" />
+
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="Pinch to zoom  •  Drag to pan  •  Double-tap to reset"
+            android:textColor="#80FFFFFF"
+            android:textSize="12sp" />
+
+    </LinearLayout>
+
+</FrameLayout>
