@@ -76,7 +76,7 @@ final class SharpScale {
                     if (hp > 30) hp = 30; else if (hp < -30) hp = -30;   // halo guard
                     int nv = cv + Math.round(amount * hp);
                     nv = nv < 0 ? 0 : (nv > 255 ? 255 : nv);
-                    if (ch == 0) r = nv; else if (ch == 1) g = nv; else bl = nv;
+                    if (ch == 0) bl = nv; else if (ch == 1) g = nv; else r = nv;   // v2.6.9 FIX: ARGB ch=0 = BLUE byte tha — pehle ghalati se RED slot mein ja raha tha (R↔B swap)
                 }
                 px[o] = 0xff000000 | (r << 16) | (g << 8) | bl;
             }

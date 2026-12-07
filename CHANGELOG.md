@@ -6,6 +6,30 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 
 ---
 
+## v2.6.9 (2609) — 2026-12-08 — FIX: zoom blue flash — SharpScale.unsharp() R↔B channel swap
+**CODE REVIEWED** — ✅ YES (owner ka verified diagnosis; exact one-line diff + objective pixel test)
+**BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
+**DEVICE VERIFIED** — ❌ NO (owner self-test pending — checklist Z1–Z5)
+
+### Root cause (v2.5.13 se mojood)
+`SharpScale.unsharp()` ka ch-loop: ARGB int mein `ch=0` = BLUE byte hai, lekin code usay `r`
+(RED slot) mein store kar raha tha → **har unsharp-touched pixel par R↔B swap**. unsharp sirf
+`magnification > 1.02` par chalta hai → is liye sirf ZOOM-IN par dikhta tha (settled sharp-crop
+Frame Mode + MP zoom-overlay dono) — "1 second blue phr normal, phr ata phr chala jata".
+
+### Fix
+- `if (ch == 0) bl = nv; else if (ch == 1) g = nv; else r = nv;` — SIRF yehi line.
+- Objective pixel test (standalone exact-math harness): OLD = flat RED → (0,0,255) BLUE ❌ /
+  flat BLUE → (255,0,0) RED ❌ / skin (210,160,130) → (130,160,210) ❌ · NEW = teeno exact ✅.
+- Audit: `sharpenCrispTile()` explicit R/G/B extraction + packing SAHI hai → koi change nahi.
+  ColorGrade.grade/gradeCustom verified sahi → untouched. v2.6.8 fixes (regionCopy, Photo
+  Editor fit, ZoomController engine) intact.
+
+### Chhote
+- `SOURCE_SHA256.txt` regenerated · `docs/mapping/2.6.9/mapping.txt` (R8) added.
+
+---
+
 ## v2.6.8 (2608) — 2026-12-07 — New zoom engine (v2.6.0) + blue-flash + Photo Editor fit
 **CODE REVIEWED** — ✅ YES
 **BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
