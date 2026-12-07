@@ -138,6 +138,11 @@ public final class PhotoEditorActivity extends Activity {
             }
         });
 
+        // v2.6.8: layout change (rotate/resize) par dobara fit-to-screen
+        imageView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            computeFit(); clampPan(); updateMatrix();
+        });
+
         imageView.setOnTouchListener((v, event) -> {
             if (saving) return true;                       // save ke dauran touch block
             scaleGestureDetector.onTouchEvent(event);
@@ -230,6 +235,10 @@ public final class PhotoEditorActivity extends Activity {
             counterView.setText((currentIndex + 1) + " / " + imageUris.size());
 
             resetView();
+            // v2.6.8 FIX (black photo): fit matrix view LAYOUT ke baad lagta hai —
+            // layout se pehle imageView 0×0 hota hai → matrix set nahi hota → photo
+            // top-left par natural size mein dikhti (baaki screen black).
+            imageView.post(() -> { computeFit(); clampPan(); updateMatrix(); });
 
             if (downscaled) {
                 Toast.makeText(this, "Bari photo (" + o.outWidth + "×" + o.outHeight

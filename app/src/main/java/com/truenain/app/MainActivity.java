@@ -1264,29 +1264,11 @@ public class MainActivity extends Activity {
                 base = vw / Math.max(1f, fitW);
             }
         }
-        // Never shrink the underlying VideoView below its fixed viewport: that reveals
-        // empty edges and makes the border look as if it has moved.
-float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
-        // v2.4.8: GL ko view ka ASLI zoom (total) — ek hi number view+GL dono par.
-        videoView.setLiveZoom(total);
-        // v2.5.5: shader-based rotation for smooth 360° rotation in Media Player
-        videoView.setLiveRotation(playerContentRotation + playerFineRotation);
-        // Request GL redraw to show rotation immediately
-        videoView.requestLookRedraw();
-        // v2.4.8: ek hi cap — ZC ka maxZoom bhi isi source-pixel cap par (warna ZC zoom
-        // aage barhta rahta hai aur view ruk jata hai — pinch ke baad jump).
-        if (playerZc != null && Math.abs(maxPlayerZoom() - playerZc.getMaxZoom()) > 0.01f)
-            playerZc.setMaxZoom(maxPlayerZoom());
-        videoView.setScaleX(total);
-        videoView.setScaleY(total);
-        // Note: rotation now handled by shader in GradedVideoView, so we don't set View rotation
-        // videoView.setRotation(playerContentRotation + playerFineRotation);   // v2.4.4: 90-steps + fine angle
+        // v2.6.8 — NEW ZOOM ENGINE (v2.6.0 rewrite ported): ZoomController ab
+        // zoom + pan + rotation + clamp ka AKELA maalik hai. Purana alag clamp
+        // (playerPanX/playerPanY + rotatedW/H) ZC se desync hota tha → rotate/zoom
+        // par jump + edge artefacts.
         float w = videoView.getWidth(), h = videoView.getHeight();
-        // Scale is applied only to video content; navigation controls never transform.
-        // Prevent empty gaps outside the fixed viewport when zooming/panning.
-        // Content-based pan clamp: pan video ke ASLI edges tak hi — zoom+pan par
-        // black area nazar nahi aayega (pehle container-based clamp tha jis se
-        // letterbox/band ke bahar pan karke black aata tha — user complaint).
         int cw = Math.round(w), ch = Math.round(h);
         if (uiSource != null && uiSource.width > 0 && uiSource.height > 0) {
             boolean swap = uiSource.rotation == 90 || uiSource.rotation == 270;
@@ -1297,17 +1279,37 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
             if (videoAspect > viewAspect) { cw = Math.round(w); ch = Math.max(1, Math.round(w / videoAspect)); }
             else { ch = Math.round(h); cw = Math.max(1, Math.round(h * videoAspect)); }
         }
-        float rotatedW = (playerContentRotation % 180 == 0) ? cw : ch;
-        float rotatedH = (playerContentRotation % 180 == 0) ? ch : cw;
-        float maxX = Math.max(0f, (rotatedW * total - w) * 0.5f);
-        float maxY = Math.max(0f, (rotatedH * total - h) * 0.5f);
-        playerPanX = Math.max(-maxX, Math.min(maxX, playerPanX));
-        playerPanY = Math.max(-maxY, Math.min(maxY, playerPanY));
+        float total, panX, panY;
+        if (playerZc != null && w > 0 && h > 0) {
+            // Content = fitted video rect (view px) — engine ko wahi dena hai.
+            float baseScale = Math.max(1f, base);
+            playerZc.setContent(Math.max(1, cw), Math.max(1, ch));
+            // Rotation engine ko bhi pata hona chahiye (clamp rotation-aware ho sake).
+            playerZc.setRotation(playerContentRotation + playerFineRotation);
+            playerZc.setBaseScale(baseScale);
+            // Cap ZOOM UNITS mein: maxPlayerZoom / baseScale (v2.6.0).
+            playerZc.setMaxZoom(Math.max(1f, maxPlayerZoom() / baseScale));
+            playerZoom = playerZc.getZoom();
+            total = Math.max(1f, Math.min(maxPlayerZoom(), playerZc.getScale()));
+            panX = playerZc.getPanX();
+            panY = playerZc.getPanY();
+        } else {
+            total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
+            panX = playerPanX; panY = playerPanY;
+        }
+        playerPanX = panX; playerPanY = panY;
+        // GL ko view ka ASLI zoom (total) — ek hi number view+GL dono par.
+        videoView.setLiveZoom(total);
+        // Rotation SHADER se (v2.5.5) — view rotation OFF, warna double rotation.
+        videoView.setLiveRotation(playerContentRotation + playerFineRotation);
+        videoView.requestLookRedraw();
+        videoView.setScaleX(total);
+        videoView.setScaleY(total);
         videoView.setTranslationX(playerPanX);
         videoView.setTranslationY(playerPanY);
         if (slowImage != null) {
             slowImage.setScaleX(total); slowImage.setScaleY(total);
-            slowImage.setRotation(playerContentRotation);
+            slowImage.setRotation(playerContentRotation + playerFineRotation);
             slowImage.setTranslationX(playerPanX); slowImage.setTranslationY(playerPanY);
         }
         playerTotalScale = total;
@@ -1903,7 +1905,9 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         playerZc.setFallback(oldPlayerTouch);
         playerTouch.setOnTouchListener(playerZc);
         playerTouch.setOnGenericMotionListener(playerZc);
-        playerTouch.post(() -> { if (playerZc != null) playerZc.setContent(playerTouch.getWidth(), playerTouch.getHeight()); });
+        // v2.6.8: engine ko content/base/rotation — sab applyPlayerViewTransform se
+        // (fitted content rect, zoom units, centre-pivot rotation).
+        playerTouch.post(() -> applyPlayerViewTransform());
         p.addView(playerTouch, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -2688,14 +2692,21 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
             boolean cropped = false;
             if (crop && full != null && !full.isRecycled()) {
                 try {
-                    ready = Bitmap.createBitmap(full, cropRect.left, cropRect.top,
+                    Bitmap sub = Bitmap.createBitmap(full, cropRect.left, cropRect.top,
                             cropRect.width(), cropRect.height());
-                    cropped = true;
-                } catch (RuntimeException ignored) { ready = full; }
+                    // v2.6.8 FIX (blue flash): partial crop CACHED frame ke pixels SHARE
+                    // karta hai → (a) uspe sharpen likhta to cache badal jata, (b) cache ko
+                    // pool mein release karne se baaki holders ko RECYCLED bitmap milta hai
+                    // = ~1 second blue garbage. Is liye independent copy + cache chhoda.
+                    Bitmap copy = sub.copy(Bitmap.Config.ARGB_8888, false);
+                    sub = null;
+                    if (copy != null && !copy.isRecycled()) { ready = copy; cropped = true; }
+                } catch (RuntimeException | OutOfMemoryError ignored) { ready = full; }
             }
             // Crisp spec 2.3: subtle unsharp mask on the viewport tile past 3x zoom.
             if (cropped) sharpenCrispTile(ready, zoomAtRequest);
-            if (cropped && full != null && !full.isRecycled()) BitmapPool.release(full);
+            // NOTE (v2.6.8): 'full' cached frame hai → use pool mein release NAHI karte
+            // (release se cache corrupt = blue flash). Cache khud manage karta hai.
             final Bitmap out = ready;
             final boolean croppedOk = cropped;
             ui.post(() -> {
@@ -3439,7 +3450,7 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
         }
         // Restore zoom to prevent auto-zoom when toggling
         if (mode == MODE_PLAYER && playerZc != null && playerTouch != null) {
-            playerZc.setContent(playerTouch.getWidth(), playerTouch.getHeight());
+            applyPlayerViewTransform();   // v2.6.8: engine state (content/base/rotation) refresh
         } else if (mode == MODE_FRAME && viewer != null) {
             viewer.zoomBy(1f); // reset to current
         }
@@ -4028,8 +4039,12 @@ float total = Math.max(1f, Math.min(maxPlayerZoom(), base * playerZoom));
                 int dh = Math.max(8, Math.round((b - t) * k));
                 Bitmap region = Bitmap.createBitmap(bmp, l, t, r - l, b - t);
                 if (region == null || region.getWidth() <= 0 || region.getHeight() <= 0) return;
-                if (region == bmp) region = bmp.copy(Bitmap.Config.ARGB_8888, false);   // cached frame kabhi recycle na ho
-                if (region == null) return;
+                // v2.6.8 FIX (blue flash): partial crop CACHED frame ke pixels SHARE karta
+                // hai → region.recycle() se cache corrupt = display garbage (~1 second blue).
+                // Hamesha independent copy lo; shared wrapper ko recycle MAT karo.
+                Bitmap regionCopy = region.copy(Bitmap.Config.ARGB_8888, false);
+                region = regionCopy;
+                if (region == null || region.isRecycled()) return;
                 Bitmap sharp = SharpScale.scale(region, dw, dh, screenScale);   // v2.5.13: magnification-driven unsharp
                 region.recycle();
                 // v2.4.7 BUG 1: sharp null/invalid/recycled → overlay NAHI — normal frame rahe
