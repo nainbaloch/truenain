@@ -6,6 +6,41 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 
 ---
 
+## v2.6.8 (2608) — 2026-12-07 — New zoom engine (v2.6.0) + blue-flash + Photo Editor fit
+**CODE REVIEWED** — ✅ YES
+**BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
+**DEVICE VERIFIED** — ❌ NO (owner self-test pending — checklist Z1–Z9 below)
+
+### 1) NEW ZOOM ENGINE (v2.6.0 rewrite ported — branch `v2.6.0-zoom-engine`, commit 5b6b3c1)
+- `ZoomController.java` (386 → 507 lines) + `ZoomableImageView.java` (217 lines) replaced.
+- Engine state = **zoom + rotation + centre content-point** → pan / matrix / visible-rect usi se
+  nikalte hain. Rotate screen-centre ke gird hota hai (pehle rotate par pan jump hota tha).
+- `MainActivity.applyPlayerViewTransform()` ab engine-driven: `setContent(fitted rect)`,
+  `setRotation(90-steps + fine)`, `setBaseScale`, `setMaxZoom` (ZOOM UNITS mein), pan from
+  `getPanX()/getPanY()`. Purana alag clamp (`playerPanX/playerPanY` + rotatedW/H) hata —
+  wahi ZC se desync hota tha.
+- **MP rotation SHADER se qaim hai** (v2.5.5) — engine sirf clamp/zoom math ke liye rotation
+  jaanta hai → koi double-rotation nahi.
+- Frame Mode: `viewer.setDisplayRotation/setFineRotation` → engine ke andar jaate hain
+  (`syncZc()`), v2.5.11 ka Frame ↻ fix waise hi kaam karta hai.
+
+### 2) BLUE FLASH on zoom FIXED (owner: "1 second ke liye blue shade phr normal")
+- **Frame Mode crop:** `Bitmap.createBitmap(bmp, l, t, w, h)` partial crop CACHED frame ke
+  pixels **share** karta hai → `region.recycle()` cache corrupt karta tha → display garbage.
+  Ab hamesha independent copy (shared wrapper recycle nahi hota).
+- **Media Player zoom overlay:** same shared-pixel issue + cached frame ko `BitmapPool.release()`
+  se chhod diya jata tha (baaki holders ko recycled bitmap milta tha). Ab: copy + cache chhoda.
+
+### 3) PHOTO EDITOR: poori photo nahi dikh rahi thi (black) — FIXED
+- Fit-to-screen matrix view **layout se PEHLE** lag rahi thi (imageView 0×0 → matrix skip) →
+  photo top-left par natural size mein, baaki screen black. Ab fit matrix layout ke baad
+  lagta hai (`post` + `OnLayoutChangeListener`).
+
+### 4) Chhote
+- `SOURCE_SHA256.txt` regenerated · `docs/mapping/2.6.8/mapping.txt` (R8 mapping) added.
+
+---
+
 ## v2.6.7 (2607) — 2026-12-06 — Photo Editor bug-fix pack + Next/Prev in editor
 **CODE REVIEWED** — ✅ YES (each fix verified against the v2.6.7 source)
 **BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
