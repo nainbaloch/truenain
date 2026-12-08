@@ -29,7 +29,7 @@ final class PlaybackMath {
         return Math.max(1, Math.min(120, (int)Math.ceil(fps)));
     }
 
-    static double effectiveSpeed(double base, boolean slowPreview) {
-        return slowPreview ? 0.25 : base;
+    static double effectiveSpeed(double base, boolean holdBoost) {
+        return holdBoost ? Math.min(2.0, base * 2.0) : base;   // v2.7.0: long-press = 2x boost (max 2x)
     }
 }

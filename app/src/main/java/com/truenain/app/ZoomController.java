@@ -209,6 +209,16 @@ public final class ZoomController implements View.OnTouchListener, View.OnGeneri
     public void zoomOut() { zoomBy(1f / 1.5f); }
     public void zoomBy(float factor) { animateZoom(zoom * factor, 0, 0, 180); }
 
+    /** v2.7.0: sheet zoom slider ke liye direct set (clamp + rebuild + dispatch). */
+    public void setZoom(float z) {
+        float nz = clamp(z, 1f, maxZoom);
+        if (Math.abs(nz - zoom) < 0.001f) return;
+        zoom = nz;
+        clampC();
+        rebuild();
+        dispatch(false);
+    }
+
     /** Zoom 1x + content centre par. (Rotation reset nahi hoti — host alag karta hai.) */
     public void reset(boolean animate) {
         if (animate) { animateReset(220); return; }

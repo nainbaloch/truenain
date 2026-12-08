@@ -6,6 +6,35 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 
 ---
 
+## v2.7.0 (2700) — 2026-12-09 — UI/UX REDESIGN + 6 SAFETY FIXES
+**CODE REVIEWED** — ✅ YES (owner verified design spec)
+**BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
+**DEVICE VERIFIED** — ❌ NO (owner self-test pending — checklist P1–P12)
+
+### UI/UX REDESIGN (v2.7.0) — Modern minimal gesture-first player (MX Player Pro / Infuse style)
+- **Media Player:**
+  - Top bar: ‹ + title + ⋮ (minimal) — ⛶ ↻ 360 → bottom sheet View tab
+  - Bottom: 2 slim rows — Row1: time/seek/duration (12sp tabular) | Row2: ⏮ ▶/⏸ ⏭ | 1.0x | ≡ sheet
+  - REMOVED: ⏪⏩ (double-tap covers), ▣/📷/− ＋ 🎨 (→ sheet)
+  - Double-tap = ±10s (seek_step pref 5s/10s) · Long-press = 2x HW boost
+- **Bottom Sheet (4 tabs, 60% height):** Playback (speed chips 0.05–2x, A-B repeat, auto-next, seek-step) | View (FIT/FILL/1:1, zoom slider+reset, ↺↻/360/⛶) | Color (6 presets + Color Correction sliders — dialog reuse) | Tools (📷 Shot, ▣ Frame, ✂ Trim, Library, Extract, New, Customize, Gesture Lock, Clean, Reset All, Reset Settings, Find Sharper) — ALL items registerControl() + Customize dialog EXTEND
+- **Frame Mode:** Top ‹ + title F 6/508·30fps + ⋮ + ⛶🎨↻360 + ◀▶ (frame_prev/next) | Bottom: slim seek + [-1][▶][+1] + [FPS chip][≡] (frame_fps/frame_sheet registerControl) | −10/+10/SAVE/360/rotate/◀▶ → sheet
+- **Home:** Flat glass cards + line-icons (gradient fills removed), spacing/typography refined
+- **Auto-hide 3s** (both modes) · tap toggle · scrim visibility tied to controls
+- **Gestures:** Double-tap = ±seekStep (pref 5/10s) · Long-press = 2x HW boost (release = clean restore) · Scrub/Brightness/Volume/Pinch/Double-tap/Long-press preserved · A-B loop + auto-next + seekRefine guards (Safety #4) · Seek-step pref (5/10s) from prefs (Safety #5) · Photo Editor fit/rotate/no black · Customize Controls hide/reorder works (Safety #6)
+
+### 6 SAFETY FIXES (v2.7.0)
+1. **SPEED INDEX:** PLAYBACK_SPEEDS 7→9 entries. 1.00x index 4→5. Default speedIndex=5. Remap persisted speedIndex.
+2. **LOW-SPEED PIPELINE:** 0.05/0.10/0.25x → slow-decode pipeline (slowActive/renderSlowFrame). long-press 2x → HW path; release → clean restore.
+3. **LONG-PRESS 2x:** Stationary finger only; cancel on move/scrub/pinch/double-tap; no conflict.
+4. **A-B LOOP:** B→seekTo(A). A-B active → auto-next OFF, seekRefine clamp.
+5. **SEEK-STEP:** double-tap amount + flashSeek text from seek_step pref (5/10s default 10s). Hardcoded ±5 REMOVED.
+6. **CUSTOMIZE CONTROLS:** Sheet items hide works. applyControlOrder safe. Order prefs no crash.
+
+**PHONE TEST CHECKLIST:** [ ] MP 2-row bottom, [ ] Sheet 4 tabs work, [ ] Frame [-1][▶][+1]+sheet, [ ] Double-tap ±10s/seekStep, [ ] Long-press=2x HW, [ ] A-B loop, [ ] Customize hide/reorder, [ ] Photo Editor fit/rotate, [ ] v2.6.9 fixes intact (blue flash GONE), [ ] 4K/DeX OK
+
+---
+
 ## v2.6.9 (2609) — 2026-12-08 — FIX: zoom blue flash — SharpScale.unsharp() R↔B channel swap
 **CODE REVIEWED** — ✅ YES (owner ka verified diagnosis; exact one-line diff + objective pixel test)
 **BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)

@@ -139,6 +139,8 @@ final class ZoomableImageView extends View {
     }
 
     void zoomBy(float f) { zc.zoomBy(f); }
+    /** v2.7.0: sheet zoom slider — direct set. */
+    void setZoom(float z) { zc.setZoom(z); }
     void resetZoom() { zc.reset(false); dropSharpCrop(); invalidate(); }
     /** Async settled crop ka stale-guard token. */
     int getZcGeneration() { return zc.getGeneration(); }

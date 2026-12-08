@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
     private static final String STATE_MODE = "mode";
 
     // ── Adobe Premium Dark Palette ─────────────────────────────────────────
-    private static final int COLOR_BG          = 0xFF121212; // Pure deep dark
+    private static final int COLOR_BG          = 0xFF0B0F14; // v2.7.0: premium dark
     private static final int COLOR_BG2         = 0xFF1E1E1E; // Surface/Cards
     private static final int COLOR_GLASS       = 0x1AFFFFFF; 
     private static final int COLOR_GLASS_DARK  = 0xCC1E1E1E; 
@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
     private static final int COLOR_SAVE_A      = 0xFFFF9A00;
     private static final int COLOR_SAVE_B      = 0xFFE65100;
 
-    private static final double[] PLAYBACK_SPEEDS = {0.05, 0.10, 0.25, 0.50, 1.00, 1.50, 2.00};
+    private static final double[] PLAYBACK_SPEEDS = {0.05, 0.10, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50, 2.00};   // v2.7.0: 9 chips (0.75/1.25 added)
     private static final String[] VIEW_LABELS     = {"FIT", "FILL", "1:1"};
 
     private final Handler         ui      = new Handler(Looper.getMainLooper());
@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
     private boolean firstFrameAfterOpen = true;
     private boolean autoPlaying         = false;
     private int     playbackFps         = 0;
-    private int     speedIndex          = 4;
+    private int     speedIndex          = 5;   // v2.7.0: 1.00x (PLAYBACK_SPEEDS 9 entries)
     private int     displayMode         = ZoomableImageView.MODE_FIT;
     private int     displayRotation     = 0;
     private int     pictureRotation     = 0;   // Manual picture rotation (0, 90, 180, 270)
@@ -347,7 +347,7 @@ public class MainActivity extends Activity {
     private boolean     playerPrepared;
     private boolean     startPlayingOnPrepared;
     private boolean     userSeeking;
-    private boolean     holdSlow;
+    private boolean     holdBoost;   // v2.7.0: long-press = 2x speed (hold tak)
     private boolean     controlsVisible = true;
     private boolean     gestureLocked = false;
     private boolean     frameLocked = false;
@@ -409,6 +409,8 @@ public class MainActivity extends Activity {
     private Button           frameOrientButton;
     private View             frameTop;
     private View             frameBottom;
+    private View             scrimTop;    // v2.7.0: top gradient scrim
+    private View             scrimBottom; // v2.7.0: bottom gradient scrim
     private boolean          frameControlsVisible = true;
     private boolean          frameRepeatActive = false;
     private boolean          frameRepeatLong = false;
@@ -438,6 +440,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // v2.7.0: seek step pref load (default 10s)
+        seekStepPref = getSharedPreferences("seek_step", MODE_PRIVATE)
+                .getString("step", "10");
         buildRoot();
         restoreLibrary();
         showHome();
@@ -812,42 +817,42 @@ public class MainActivity extends Activity {
         divLp.topMargin = dp(10); divLp.bottomMargin = dp(24);
         root.addView(divider, divLp);
 
-        // Row 1 — playback modes
+        // Row 1 — playback modes (flat glass + line icons)
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.addView(homeCard("▶", "MEDIA PLAYER", "Playback · speeds", COLOR_PLAYER_A, COLOR_PLAYER_B,
+        row1.addView(homeCard("▶", "MEDIA PLAYER", "Playback · speeds", 0xFF31A8FF, 0xFF0076D6,
                 v -> { preferredLibraryMode = MODE_PLAYER; showLibrary(); }));
-        row1.addView(homeCard("▣", "FRAME MODE", "Frame inspection", COLOR_FRAME_A, COLOR_FRAME_B,
+        row1.addView(homeCard("▣", "FRAME MODE", "Frame inspection", 0xFF00E5C8, 0xFF00897B,
                 v -> { preferredLibraryMode = MODE_FRAME; showLibrary(); }));
         root.addView(row1, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(124)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(112)));
 
         // Row 2 — tools
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(124));
-        row2Lp.topMargin = dp(12);
-        row2.addView(homeCard("▤", "EXTRACTOR", "Batch frame export", COLOR_FRAME_A, COLOR_FRAME_B,
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(112));
+        row2Lp.topMargin = dp(8);
+        row2.addView(homeCard("▤", "EXTRACTOR", "Batch frame export", 0xFF00E5C8, 0xFF00897B,
                 v -> { preferredLibraryMode = MODE_EXTRACTOR; showLibrary(); }));
-        row2.addView(homeCard("✂", "VIDEO EDITOR", "Trim & merge clips", COLOR_SAVE_A, COLOR_SAVE_B,
+        row2.addView(homeCard("✂", "VIDEO EDITOR", "Trim & merge clips", 0xFFFF9A00, 0xFFE65100,
                 v -> { pendingOpenTrim = true; preferredLibraryMode = MODE_PLAYER; showLibrary(); }));
         root.addView(row2, row2Lp);
 
-        // Library — full-width card
+        // Library — full-width card (flat glass + line icon)
         LinearLayout libraryCard = homeCard("▦", "VIDEO LIBRARY", "All your videos",
-                COLOR_PLAYER_A, COLOR_PLAYER_B, v -> showLibrary());
+                0xFF31A8FF, 0xFF0076D6, v -> showLibrary());
         LinearLayout.LayoutParams libLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
-        libLp.topMargin = dp(12);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
+        libLp.topMargin = dp(8);
         root.addView(libraryCard, libLp);
 
-        // Settings — full-width dark glass card
+        // Settings — full-width flat glass card
         LinearLayout settings = homeCard("⚙", "CUSTOMIZE CONTROLS", "Buttons · layout · order",
-                COLOR_FRAME_B, COLOR_BG2, v -> showControlSettings());
+                0xFF1E1E1E, 0xFF0B0F14, v -> showControlSettings());
         LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
-        setLp.topMargin = dp(12);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
+        setLp.topMargin = dp(8);
         root.addView(settings, setLp);
 
         TextView hint = text("100% offline · no internet · no ads", 11, COLOR_MUTED, false);
@@ -877,23 +882,23 @@ public class MainActivity extends Activity {
                 gradRect(colorA, colorB, 20), null));
         card.setOnClickListener(l);
 
-        TextView ic = text(icon, 26, Color.WHITE, true);
+        TextView ic = text(icon, 22, Color.WHITE, true);
         ic.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        icLp.bottomMargin = dp(6);
+        icLp.bottomMargin = dp(4);
         card.addView(ic, icLp);
 
-        TextView lbl = text(label, 13, Color.WHITE, true);
+        TextView lbl = text(label, 14, Color.WHITE, true);
         lbl.setGravity(Gravity.CENTER);
-        lbl.setLetterSpacing(0.04f);
+        lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         card.addView(lbl);
 
-        TextView sub = text(subtitle, 10, 0xE6FFFFFF, false);
+        TextView sub = text(subtitle, 11, 0xB3FFFFFF, false);
         sub.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = dp(3);
+        subLp.topMargin = dp(2);
         card.addView(sub, subLp);
         return card;
     }
@@ -966,17 +971,20 @@ public class MainActivity extends Activity {
         // is now toggleable from the same dialog (home "CUSTOMIZE CONTROLS").
         String[] labels = {
                 "Top Bar: Back (‹)", "Top Bar: Menu (⋮)",
-                "Player: Play/Pause",
-                "Player: Frame Shortcut",
+                "Player: Play/Pause", "Player: Frame Shortcut", "Player: Screenshot", "Player: Sheet",
                 "Frame: Step Buttons (±1/±10)", "Frame: Play/Pause", "Frame: SAVE Button",
                 "Frame: FPS Button", "Frame: Zoom Buttons",
                 "Extractor: Export All", "Extractor: Custom Range",
-                "Extractor: Photo Rotate", "Extractor: Library Button"};
+                "Extractor: Photo Rotate", "Extractor: Library Button",
+                "Player: Sheet (Playback/View/Color/Tools)", "Player: Fullscreen", "Player: Rotate", "Player: Fine Rotate", "Player: Screenshot",
+                "Player: Zoom In", "Player: Zoom Out"};
         String[] keys = {
                 "top_back", "top_menu",
-                "player_play", "player_frame",
+                "player_play", "player_frame", "player_shot", "player_sheet",
                 "frame_nav", "frame_play", "frame_save", "frame_fps", "frame_zoom",
-                "extract_all", "extract_custom", "extract_rotate", "extract_library"};
+                "extract_all", "extract_custom", "extract_rotate", "extract_library",
+                "player_sheet", "player_fullscreen", "player_rotate", "player_fine360", "player_shot",
+                "player_zoomin", "player_zoomout"};
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) checked[i] = controlEnabled(keys[i]);
         new AlertDialog.Builder(this).setTitle("Customize Controls")
@@ -1351,7 +1359,7 @@ public class MainActivity extends Activity {
         playerContentRotation = 0;
         playerFineRotation = 0f;
         // Reset speed to 1.0x
-        speedIndex = 4;
+        speedIndex = 5;   // v2.7.0: 1.00x (index 5)
         applyPlayerSpeed();
         // Reset look to Original
         frameGradePreset = 0;
@@ -1726,14 +1734,13 @@ public class MainActivity extends Activity {
                     // (dono zoom-states mein consistent — double-toggle bug avoided).
                     @Override public boolean onDoubleTap(MotionEvent e) {
                         if (!gestureLocked) {
-                            // YouTube-style zones: left 35% = -5s, right 35% = +5s,
-                            // center 30% double-tap = no seek (single-tap toggles controls).
+                            // v2.7.0: YouTube-style zones — seek step pref se (5s/10s, default 10s).
                             float x = e.getX();
                             if (x < playerTouch.getWidth() * 0.35f) {
-                                seekPlayerBy(-5000L);
+                                seekPlayerBy(-seekStepMs());
                                 flashSeek(false);
                             } else if (x > playerTouch.getWidth() * 0.65f) {
-                                seekPlayerBy(5000L);
+                                seekPlayerBy(seekStepMs());
                                 flashSeek(true);
                             }
                         }
@@ -1741,7 +1748,7 @@ public class MainActivity extends Activity {
                         return true;
                     }
                     @Override public void onLongPress(MotionEvent e) {
-                        if (!gestureLocked) setHoldSlow(true);
+                        if (!gestureLocked) setHoldBoost(true);   // v2.7.0: 2x boost
                     }
                     // Swipe gestures for next/prev video (optional, low priority)
                     // Only triggers when not zoomed, horizontal + fast, and no gesture lock
@@ -1813,6 +1820,7 @@ public class MainActivity extends Activity {
                 float dy = ev.getY() - downY[0];
                 if (gestureMode[0] == 0 && (Math.abs(dx) > dp(18) || Math.abs(dy) > dp(18))) {
                     gestureMode[0] = (fullscreen && Math.abs(dy) > Math.abs(dx)) ? 2 : 1;
+                    if (holdBoost) setHoldBoost(false);   // v2.7.0 safety #3: move par boost cancel
                 }
                 if (gestureMode[0] == 1 && !slowActive) {
                     // YouTube-style Interactive Scrub Mode: 1 finger horizontal drag.
@@ -1859,7 +1867,7 @@ public class MainActivity extends Activity {
                 lastPanX[0] = ev.getX(); lastPanY[0] = ev.getY();
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                setHoldSlow(false);
+                setHoldBoost(false);
                 // Scrub finished: hide the time pill and run ONE final seek for the
                 // last pending drag position (keyframe snap — restart-safe).
                 if (scrubPill != null) scrubPill.setVisibility(View.GONE);
@@ -1877,6 +1885,7 @@ public class MainActivity extends Activity {
         // oldPlayerTouch = fallback (tap, ±5s double-tap, scrub, brightness/volume).
         playerZc = new ZoomController(this, playerTouch, new ZoomController.Listener() {
             @Override public void onTransform(Matrix m, float zoom, boolean interacting) {
+                if (holdBoost) setHoldBoost(false);   // v2.7.0 safety #3: pinch/move par boost cancel
                 playerZoom = zoom;
                 // v2.4.8: setLiveZoom ab applyPlayerViewTransform mein lagta hai — GL ko
                 // VIEW par lagne wala ASLI total milta hai (pehle ZC ka raw zoom jata tha
@@ -1915,7 +1924,15 @@ public class MainActivity extends Activity {
         p.addView(rotateOverlayPlayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Glass-style top row: ‹ + title left, ⛶ ↻ ⋮ pill right (screenshot design).
+        // v2.7.0: gradient scrims (sirf controls visible hone par).
+        scrimTop = makeScrim(true);
+        p.addView(scrimTop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(90), Gravity.TOP));
+        scrimBottom = makeScrim(false);
+        p.addView(scrimBottom, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(130), Gravity.BOTTOM));
+
+        // Glass-style top row: ‹ + title left, ⋮ right (v2.7.0 minimal).
         playerTop = buildPlayerTopBar();
         p.addView(playerTop, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -1948,7 +1965,7 @@ public class MainActivity extends Activity {
             mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST);
             playerSeek.setProgress((int) Math.min(dur, ms));
             playerCurrent.setText(fmtClock(ms));
-            holdSlow = false;
+            holdBoost = false;
             applyPlayerViewTransform();
             if (startPlayingOnPrepared) startPlayer();
             updatePlayerPlayButton();
@@ -1959,6 +1976,12 @@ public class MainActivity extends Activity {
         videoView.setOnCompletionListener(mp -> {
             updatePlayerPlayButton();
             setPlayerControlsVisible(true);
+            // v2.7.0 safety #4: A-B active ho to auto-next FIGHT na kare — loop-back.
+            if (abRepeatEnabled && abStartMs >= 0) {
+                videoView.seekTo((int) abStartMs);
+                if (!videoView.isPlaying()) videoView.start();
+                return;
+            }
             if (autoNextEnabled && hasNext()) {
                 autoNextRunnable = () -> nextVideo();
                 ui.postDelayed(autoNextRunnable, 800);
@@ -1998,7 +2021,7 @@ public class MainActivity extends Activity {
         registerControl("top_back", back);
         row.addView(back, new LinearLayout.LayoutParams(dp(42), dp(40)));
 
-        TextView title = text(currentName == null ? "MEDIA PLAYER" : currentName, 13, Color.WHITE, true);
+        TextView title = text(currentName == null ? "MEDIA PLAYER" : currentName, 12, 0xB3FFFFFF, false);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         title.setShadowLayer(dp(3), 0, 0, 0xCC020810);
@@ -2008,23 +2031,11 @@ public class MainActivity extends Activity {
         tlp.rightMargin = dp(8);
         row.addView(title, tlp);
 
-        LinearLayout pill = glassPill();
-        Button fs = pillIcon("⛶", v -> toggleFullscreen());
-        fs.setContentDescription("Fullscreen");
-        Button rot = pillIcon("↻", v -> cyclePlayerRotation());
-        rot.setContentDescription("Rotate content");
-        Button fineRot = pillIcon("360", v -> toggleFineRotateMode());   // v2.4.6: font-proof 360 button
-        fineRot.setTextSize(11);
-        fineRot.setContentDescription("Fine rotate 360");
+        // v2.7.0: minimal top — sirf ⋮ (⛶/↻/360 → bottom sheet View tab)
         Button more = pillIcon("⋮", this::showPlayerMenu);
         more.setContentDescription("More options");
         registerControl("top_menu", more);
-        pill.addView(fs, new LinearLayout.LayoutParams(dp(44), dp(40)));
-        pill.addView(rot, new LinearLayout.LayoutParams(dp(44), dp(40)));
-        pill.addView(fineRot, new LinearLayout.LayoutParams(dp(44), dp(40)));
-        pill.addView(more, new LinearLayout.LayoutParams(dp(44), dp(40)));
-        row.addView(pill, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(more, new LinearLayout.LayoutParams(dp(44), dp(44)));
         return row;
     }
 
@@ -2059,20 +2070,22 @@ public class MainActivity extends Activity {
     private LinearLayout buildPlayerBottomBar() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(10), 0, dp(10), dp(10));
+        box.setPadding(dp(12), 0, dp(12), dp(8));
 
-        // Seek row floats over the video — 00:00 ──●── 05:00 (no sheet background).
+        // Row 1 — slim seek (12sp tabular numerals).
         LinearLayout seekRow = new LinearLayout(this);
         seekRow.setOrientation(LinearLayout.HORIZONTAL);
         seekRow.setGravity(Gravity.CENTER_VERTICAL);
-        playerCurrent = text("00:00", 11, Color.WHITE, true);
+        playerCurrent = text("00:00", 12, Color.WHITE, true);
+        playerCurrent.setFontFeatureSettings("tnum");   // v2.7.0: tabular numerals
         playerCurrent.setShadowLayer(dp(2), 0, 0, 0xCC020810);
-        playerDuration = text(fmtClock(uiSource != null ? uiSource.durationUs / 1000L : 0L), 11, 0xFFD7E1EE, false);
+        playerDuration = text(fmtClock(uiSource != null ? uiSource.durationUs / 1000L : 0L), 12, 0xFFD7E1EE, false);
+        playerDuration.setFontFeatureSettings("tnum");
         playerDuration.setShadowLayer(dp(2), 0, 0, 0xCC020810);
         playerSeek = new SeekBar(this);
         playerSeek.setContentDescription("Playback position");
         playerSeek.setMax(1);
-        styleSeekBar(playerSeek, Color.WHITE);
+        styleSeekBar(playerSeek, accentForMode());
         playerSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser) return;
@@ -2088,93 +2101,487 @@ public class MainActivity extends Activity {
                 schedulePlayerControlsHide();
             }
         });
-        LinearLayout.LayoutParams curLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); curLp.rightMargin=dp(6);
-        LinearLayout.LayoutParams durLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); durLp.leftMargin=dp(6);
+        LinearLayout.LayoutParams curLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); curLp.rightMargin=dp(8);
+        LinearLayout.LayoutParams durLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); durLp.leftMargin=dp(8);
         seekRow.addView(playerCurrent,curLp);
         seekRow.addView(playerSeek,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
         seekRow.addView(playerDuration,durLp);
         box.addView(seekRow);
 
-        // Transport row: ⏮ ⏪ ▶/⏸ ⏩ ⏭ (YouTube-style center row).
-        LinearLayout transportRow = new LinearLayout(this);
-        transportRow.setOrientation(LinearLayout.HORIZONTAL);
-        transportRow.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
-        transportRow.setPadding(0, dp(8), 0, dp(4));
+        // Row 2 — v2.7.0: [⏮ ▶ ⏭] …… [1.0x chip] [≡ sheet]
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        row2.setPadding(0, dp(2), 0, 0);
 
-        Button prevVid = bigTransportIcon("⏮", v -> previousVideo());
+        Button prevVid = iconBtn("⏮", v -> previousVideo());
         prevVid.setContentDescription("Previous video");
         registerControl("player_prev", prevVid);
 
-        Button rewind5 = bigTransportIcon("⏪", v -> seekPlayerBy(-5000L));
-        rewind5.setContentDescription("Rewind 5 seconds");
-
-        playerPlayButton = bigTransportIcon("▶", v -> togglePlayer());
+        playerPlayButton = iconBtn("▶", v -> togglePlayer());
+        playerPlayButton.setTextSize(24);
         playerPlayButton.setContentDescription("Play or pause");
         registerControl("player_play", playerPlayButton);
 
-        Button forward5 = bigTransportIcon("⏩", v -> seekPlayerBy(5000L));
-        forward5.setContentDescription("Forward 5 seconds");
-
-        Button nextVid = bigTransportIcon("⏭", v -> nextVideo());
+        Button nextVid = iconBtn("⏭", v -> nextVideo());
         nextVid.setContentDescription("Next video");
         registerControl("player_next", nextVid);
 
-        transportRow.addView(prevVid);
-        transportRow.addView(rewind5);
-        transportRow.addView(playerPlayButton);
-        transportRow.addView(forward5);
-        transportRow.addView(nextVid);
+        row2.addView(prevVid, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        row2.addView(playerPlayButton, new LinearLayout.LayoutParams(dp(56), dp(48)));
+        row2.addView(nextVid, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        box.addView(transportRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row2.addView(new android.widget.Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        // Glass pills row: ▣ FRAME + 📷 (left) — 1.0x ↻ 🔒 (right).  ±5 buttons gone
-        // (double-tap zones replace them — YouTube standard).
-        LinearLayout pills = new LinearLayout(this);
-        pills.setOrientation(LinearLayout.HORIZONTAL);
-        pills.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout leftPill = glassPill();
-        // Frame mode + screenshot in left pill (play/pause is in transport row above).
-        Button frame = pillIcon("▣", v -> switchMode(MODE_FRAME));
-        frame.setContentDescription("Frame mode");
-        registerControl("player_frame", frame);
-        Button shot = pillIcon("📷", v -> savePlayerScreenshot());
-        shot.setContentDescription("Save screenshot");
-        leftPill.addView(frame, new LinearLayout.LayoutParams(dp(46), dp(40)));
-        leftPill.addView(shot, new LinearLayout.LayoutParams(dp(46), dp(40)));
-        pills.addView(leftPill, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        pills.addView(new android.widget.Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
-
-        LinearLayout rightPill = glassPill();
-        // Zoom −/＋ — v2.4.6: ZoomController ke animated zoomIn/zoomOut (single engine).
-        Button zoomOut = pillIcon("−", v -> {
-            if (playerZc != null) playerZc.zoomOut();
-        });
-        zoomOut.setContentDescription("Zoom out");
-        Button zoomIn = pillIcon("＋", v -> {
-            if (playerZc != null) playerZc.zoomIn();
-        });
-        zoomIn.setContentDescription("Zoom in");
-        speedPillBtn = pillIcon("1.0x", v -> showSpeedPopup(v));
-        speedPillBtn.setTextSize(13);
+        speedPillBtn = chip(formatSpeed(PLAYBACK_SPEEDS[speedIndex]), v -> openSheet(SHEET_PLAYBACK));
         speedPillBtn.setContentDescription("Playback speed");
-        // ↻ rotate REMOVED from bottom pill (duplicate — top-right pill ↻ hai).
-        // 🔒 lock REMOVED from pill — ab ⋮ → View → Gesture Lock mein (user order).
-        // 🎨 Quality Look pill — tap = looks popup (HDR+/Cinematic/…) live video par.
-        lookPillBtn = pillIcon("🎨", v -> showLookPopup(v, false));
-        lookPillBtn.setContentDescription("Quality look");
-        rightPill.addView(zoomOut, new LinearLayout.LayoutParams(dp(46), dp(40)));
-        rightPill.addView(zoomIn, new LinearLayout.LayoutParams(dp(46), dp(40)));
-        rightPill.addView(speedPillBtn, new LinearLayout.LayoutParams(dp(50), dp(40)));
-        rightPill.addView(lookPillBtn, new LinearLayout.LayoutParams(dp(46), dp(40)));
-        pills.addView(rightPill, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row2.addView(speedPillBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
 
-        box.addView(pills, new LinearLayout.LayoutParams(
+        Button sheetBtn = iconBtn("≡", v -> openSheet(SHEET_PLAYBACK));
+        sheetBtn.setContentDescription("More controls");
+        registerControl("player_sheet", sheetBtn);
+        row2.addView(sheetBtn, new LinearLayout.LayoutParams(dp(44), dp(48)));
+
+        box.addView(row2, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
+    }
+
+    // ══ v2.7.0 bottom sheet (Playback / View / Color / Tools) ═══════════════
+    private static final String[] SHEET_TABS = {"Playback", "View", "Color", "Tools", "Frame"};
+    private static final int SHEET_PLAYBACK = 0, SHEET_VIEW = 1, SHEET_COLOR = 2, SHEET_TOOLS = 3, SHEET_FRAME = 4;
+    private Dialog sheetDlg;
+    private LinearLayout sheetContent;
+    private final TextView[] sheetTabViews = new TextView[5];
+    private int sheetTab = SHEET_PLAYBACK;
+    private String seekStepPref;   // v2.7.0: double-tap seek step (5s/10s) — loaded from prefs
+
+    private int accentForMode() { return mode == MODE_FRAME ? COLOR_FRAME_A : COLOR_PLAYER_A; }
+    private long seekStepMs() { return "5".equals(seekStepPref) ? 5000 : 10000; }
+
+    /** v2.7.0: bottom sheet — rounded top 24dp, dark glass, max 60% height, 4 tabs. */
+    private void openSheet(int tab) {
+        sheetTab = tab;
+        if (sheetDlg != null && sheetDlg.isShowing()) { rebuildSheet(); return; }
+        Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(roundTopRect(-234672364, 24));   // 0xF20B0F14 = -234672364 (signed int)
+        root.setPadding(dp(12), dp(6), dp(12), dp(10));
+        View handle = new View(this);
+        handle.setBackground(roundRect(0x44FFFFFF, 2, 0, 0));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(44), dp(4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL; hlp.bottomMargin = dp(10);
+        root.addView(handle, hlp);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < SHEET_TABS.length; i++) {
+            final int idx = i;
+            TextView t = text(SHEET_TABS[i], 14, COLOR_MUTED, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(4), dp(10), dp(4), dp(10));
+            t.setOnClickListener(v -> { sheetTab = idx; rebuildSheet(); });
+            tabs.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            sheetTabViews[i] = t;
+        }
+        root.addView(tabs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View line = new View(this);
+        line.setBackgroundColor(accentForMode());
+        root.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+        sheetContent = new LinearLayout(this);
+        sheetContent.setOrientation(LinearLayout.VERTICAL);
+        root.addView(sheetContent, new LinearLayout.LayoutParams(-1, 0, 1f));
+        dlg.setContentView(root);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0.30f);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.60f);
+            w.setAttributes(lp);
+        }
+        sheetDlg = dlg;
+        rebuildSheet();
+        dlg.setOnDismissListener(d -> {
+            if (mode == MODE_PLAYER && controlsVisible) schedulePlayerControlsHide();
+            if (mode == MODE_FRAME && frameControlsVisible) scheduleFrameControlsHide();
+        });
+        dlg.show();
+        if (w != null) w.setGravity(Gravity.BOTTOM);   // pattern: showColorCorrectionDialog
+    }
+
+    private void rebuildSheet() {
+        if (sheetDlg == null || !sheetDlg.isShowing() || sheetContent == null) return;
+        for (int i = 0; i < sheetTabViews.length; i++) {
+            boolean active = (i == sheetTab);
+            sheetTabViews[i].setTextColor(active ? accentForMode() : COLOR_MUTED);
+        }
+        sheetContent.removeAllViews();
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        View content = (sheetTab == SHEET_PLAYBACK) ? sheetPlaybackTab()
+                : (sheetTab == SHEET_VIEW) ? sheetViewTab()
+                : (sheetTab == SHEET_COLOR) ? sheetColorTab()
+                : (sheetTab == SHEET_TOOLS) ? sheetToolsTab()
+                : sheetFrameTab();   // v2.7.0: Frame Mode dedicated sheet
+        if (content != null) scroll.addView(content, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheetContent.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+    }
+
+    private TextView sheetLabel(String s) { return text(s, 11, COLOR_MUTED, true); }
+
+    private LinearLayout sheetRow(String glyph, String label, View.OnClickListener l, String key) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(10), dp(8), dp(10));
+        TextView g = text(glyph, 16, Color.WHITE, false);
+        g.setGravity(Gravity.CENTER);
+        row.addView(g, new LinearLayout.LayoutParams(dp(38), dp(40)));
+        TextView t = text(label, 15, 0xE6FFFFFF, false);
+        t.setSingleLine(true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = dp(12);
+        row.addView(t, tlp);
+        row.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x22FFFFFF),
+                roundRect(-919138305, 12, 0, 0), null));   // v2.7.0: 0x141AFFFFFF as signed int
+        row.setOnClickListener(l);
+        if (key != null) registerControl(key, row);
+        return row;
+    }
+
+    private LinearLayout chipGrid(LinearLayout parent, String[] labels, int activeIdx, View.OnClickListener l) {
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        int per = 4;
+        for (int start = 0; start < labels.length; start += per) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+            for (int i = start; i < Math.min(labels.length, start + per); i++) {
+                final int idx = i;
+                Button c = chip(labels[i], v -> l.onClick(v));
+                if (idx == activeIdx) c.setTextColor(accentForMode());
+                row.addView(c, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        parent.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        return grid;
+    }
+
+    /** Playback tab — MP: speed chips + A-B + auto-next + seek-step · Frame: autoplay/FPS. */
+    private View sheetPlaybackTab() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(10), dp(6), dp(6));
+        if (mode == MODE_FRAME) {
+            box.addView(sheetLabel("PLAYBACK"));
+            box.addView(sheetRow("▶", "Auto-play frames (toggle)", v -> toggleAutoPlay(), null));
+            box.addView(sheetRow("⏱", "FPS settings", v -> showFpsDialog(), "frame_fps"));
+            box.addView(sheetRow("↧", "Go to frame", v -> goToFrameDialog(), null));
+            return box;
+        }
+        box.addView(sheetLabel("PLAYBACK SPEED"));
+        String[] labels = new String[PLAYBACK_SPEEDS.length];
+        int activeIdx = 0;
+        for (int i = 0; i < PLAYBACK_SPEEDS.length; i++) {
+            labels[i] = formatSpeed(PLAYBACK_SPEEDS[i]);
+            if (i == speedIndex) activeIdx = i;
+        }
+        chipGrid(box, labels, activeIdx, v -> {
+            // chip label se index nikaalo (formatSpeed round karta hai — label match safe)
+            for (int i = 0; i < PLAYBACK_SPEEDS.length; i++)
+                if (labels[i].equals(((Button) v).getText().toString())) { speedIndex = i; break; }
+            speedPillBtn.setText(formatSpeed(PLAYBACK_SPEEDS[speedIndex]));
+            applyPlayerSpeed();
+        });
+        box.addView(sheetLabel("A-B REPEAT"));
+        LinearLayout ab = new LinearLayout(this);
+        ab.setOrientation(LinearLayout.HORIZONTAL);
+        ab.setPadding(0, dp(4), 0, dp(4));
+        ab.addView(chip("Set A", v -> {
+            abStartMs = (videoView != null && playerPrepared) ? videoView.getCurrentPosition() : 0;
+            abRepeatEnabled = false;
+            Toast.makeText(this, "A set at " + fmtClock(abStartMs), Toast.LENGTH_SHORT).show();
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        ab.addView(chip("Set B", v -> {
+            if (abStartMs < 0) { Toast.makeText(this, "Pehle Set A dabao", Toast.LENGTH_SHORT).show(); return; }
+            abEndMs = (videoView != null && playerPrepared) ? videoView.getCurrentPosition() : 0;
+            abRepeatEnabled = abEndMs > abStartMs;
+            Toast.makeText(this, abRepeatEnabled ? "A-B repeat ON" : "B > A nahi ho sakta", Toast.LENGTH_SHORT).show();
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        ab.addView(chip("Clear", v -> {
+            abStartMs = -1; abEndMs = -1; abRepeatEnabled = false;
+            Toast.makeText(this, "A-B cleared", Toast.LENGTH_SHORT).show();
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(ab, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(sheetLabel("OPTIONS"));
+        box.addView(sheetRow("▶", "Auto-play next video: " + (autoNextEnabled ? "ON" : "OFF"),
+                v -> { autoNextEnabled = !autoNextEnabled; rebuildSheet(); }, null));
+        box.addView(sheetLabel("DOUBLE-TAP SEEK STEP"));
+        LinearLayout ss = new LinearLayout(this);
+        ss.setOrientation(LinearLayout.HORIZONTAL);
+        ss.setPadding(0, dp(4), 0, dp(4));
+        ss.addView(chip("5s", v -> {
+            seekStepPref = "5";
+            getSharedPreferences("seek_step", MODE_PRIVATE).edit().putString("step", "5").apply();
+            rebuildSheet();
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        ss.addView(chip("10s", v -> {
+            seekStepPref = "10";
+            getSharedPreferences("seek_step", MODE_PRIVATE).edit().putString("step", "10").apply();
+            rebuildSheet();
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(ss, new LinearLayout.LayoutParams(-1, -2));
+        return box;
+    }
+
+    /** View tab — display mode, zoom slider + reset, rotate, 360, fullscreen. */
+    private View sheetViewTab() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(10), dp(6), dp(6));
+        boolean mp = (mode == MODE_PLAYER);
+        box.addView(sheetLabel("DISPLAY MODE"));
+        LinearLayout dm = new LinearLayout(this);
+        dm.setOrientation(LinearLayout.HORIZONTAL);
+        dm.setPadding(0, dp(4), 0, dp(4));
+        int curMode = mp ? playerDisplayMode : displayMode;
+        for (int i = 0; i < VIEW_LABELS.length; i++) {
+            final int m = i;
+            Button c = chip(VIEW_LABELS[i], v -> {
+                if (mp) { playerDisplayMode = m; resetPlayerZoom(); }
+                else { displayMode = m; if (viewer != null) viewer.setDisplayMode(m); }
+                rebuildSheet();
+            });
+            if (curMode == i) c.setTextColor(accentForMode());
+            dm.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        box.addView(dm, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(sheetLabel("ZOOM"));
+        SeekBar zoom = new SeekBar(this);
+        zoom.setMax(100);
+        float curZoom = mp ? (playerZc != null ? playerZc.getZoom() : 1f)
+                           : (viewer != null ? viewer.getZoom() : 1f);
+        zoom.setProgress(Math.round(Math.max(0f, Math.min(1f, (curZoom - 1f) / 7f)) * 100));
+        zoom.setContentDescription("Zoom");
+        styleSeekBar(zoom, accentForMode());
+        zoom.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int p, boolean fromUser) {
+                if (!fromUser) return;
+                float z = 1f + (p / 100f) * 7f;   // 1x..8x
+                if (mp) { if (playerZc != null) playerZc.setZoom(z); playerZoom = z; applyPlayerViewTransform(); }
+                else if (viewer != null) viewer.setZoom(z);
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        box.addView(zoom, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout zr = new LinearLayout(this);
+        zr.setOrientation(LinearLayout.HORIZONTAL);
+        zr.setPadding(0, dp(4), 0, dp(4));
+        Button zrBtn = chip("Reset zoom", v -> { if (mp) { playerZc.reset(true); resetPlayerZoom(); } else if (viewer != null) viewer.resetZoom(); });
+        zr.addView(zrBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(zr, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(sheetLabel("ROTATE"));
+        box.addView(sheetRow("↺", "Rotate left 90°", v -> {
+            if (mp) { playerContentRotation = (playerContentRotation + 270) % 360; playerFineRotation = 0f; applyPlayerViewTransform(); }
+            else { displayRotation = (displayRotation + 270) % 360; if (viewer != null) viewer.setFineRotation(displayRotation + frameFineRotation); }
+        }, mp ? null : "frame_rotate"));
+        box.addView(sheetRow("↻", "Rotate right 90°", v -> {
+            if (mp) { playerContentRotation = (playerContentRotation + 90) % 360; playerFineRotation = 0f; applyPlayerViewTransform(); }
+            else { displayRotation = (displayRotation + 90) % 360; if (viewer != null) viewer.setFineRotation(displayRotation + frameFineRotation); }
+        }, mp ? "player_rotate" : "frame_rotate"));
+        box.addView(sheetRow("360", "Fine rotate (drag) — " + (fineRotateMode ? "ON" : "OFF"),
+                v -> toggleFineRotateMode(), mp ? "player_fine360" : "frame_fine360"));
+        box.addView(sheetRow("⛶", "Fullscreen", v -> toggleFullscreen(), mp ? "player_fullscreen" : "frame_fullscreen"));
+        return box;
+    }
+
+    /** Color tab — presets + Color Correction sliders (reuse). */
+    private View sheetColorTab() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(10), dp(6), dp(6));
+        box.addView(sheetLabel("LOOK PRESETS"));
+        String[] looks = {"Original", "HDR+", "Cinematic", "Vivid", "Warm", "Cool"};
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setPadding(0, dp(4), 0, dp(4));
+        for (int i = 0; i < looks.length; i++) {
+            final int idx = i;
+            Button c = chip(looks[i], v -> {
+                frameGradePreset = idx;
+                GradedVideoView.setLookPreset(idx);
+                if (videoView != null) videoView.requestLookRedraw();
+                if (mode == MODE_FRAME) regradeFrameForCorrection();
+            });
+            if (frameGradePreset == i && !ColorGrade.customActive()) c.setTextColor(accentForMode());
+            chips.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (i == 2) { box.addView(chips, new LinearLayout.LayoutParams(-1, -2)); chips = new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL); chips.setPadding(0, dp(4), 0, dp(4)); }
+        }
+        box.addView(chips, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(sheetLabel("COLOR CORRECTION"));
+        box.addView(colorCorrectionPanelView());
+        return box;
+    }
+
+    /** Tools tab — re-homed features (mode-aware rows, sab registered). */
+    private View sheetToolsTab() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(10), dp(6), dp(6));
+        boolean mp = (mode == MODE_PLAYER);
+        if (mp) {
+            box.addView(sheetRow("📷", "Screenshot", v -> savePlayerScreenshot(), "player_shot"));
+            box.addView(sheetRow("▣", "Frame Mode (this moment)", v -> switchMode(MODE_FRAME), "player_frame"));
+            box.addView(sheetRow("🔍", "Find sharper frame (nearby)", v -> {
+                if (videoView != null && playerPrepared)
+                    findSharperNearby(videoView.getCurrentPosition() * 1000L, MODE_PLAYER);
+            }, null));
+        } else {
+            box.addView(sheetRow("💾", "Save frame (PNG)", v -> saveCurrentFrame(), "frame_save"));
+            box.addView(sheetRow("⏮", "Previous video", v -> previousVideo(), "frame_prev"));
+            box.addView(sheetRow("⏭", "Next video", v -> nextVideo(), "frame_next"));
+            box.addView(sheetRow("↞", "-10 frames", v -> { manualStep(-10); resetFrameControlsTimer(); }, "frame_nav"));
+            box.addView(sheetRow("↠", "+10 frames", v -> { manualStep(10); resetFrameControlsTimer(); }, "frame_nav"));
+            box.addView(sheetRow("⏱", "FPS settings", v -> showFpsDialog(), "frame_fps"));
+            box.addView(sheetRow("ℹ", "Frame info", v -> showFrameInfoDialog(), null));
+            box.addView(sheetRow("▶", "Switch to Media Player", v -> switchMode(MODE_PLAYER), null));
+            box.addView(sheetRow("↧", "Go to frame", v -> goToFrameDialog(), null));
+        }
+        box.addView(sheetRow("✂", "Trim + Merge", v -> openTrim(), null));
+        box.addView(sheetRow("▦", "Video Library", v -> { preferredLibraryMode = mode; showLibrary(); }, null));
+        box.addView(sheetRow("▤", "Extract all frames", v -> extractAllFrames(), null));
+        box.addView(sheetRow("＋", "Open new video", v -> openAnotherVideo(), null));
+        box.addView(sheetRow("🔒", "Gesture lock", v -> { gestureLocked = !gestureLocked; rebuildSheet(); }, null));
+        box.addView(sheetRow("👁", "Clean view (hide controls)", v -> {
+            if (mode == MODE_FRAME) setFrameControlsVisible(false); else setPlayerControlsVisible(false);
+        }, null));
+        box.addView(sheetRow("↺", "Reset all (Original)", v -> {
+            if (mode == MODE_FRAME) resetFrameToOriginal(); else resetPlayerToOriginal();
+        }, mp ? "player_resetall" : "frame_resetall"));
+        box.addView(sheetRow("⚙", "Reset settings", v -> confirmResetSettings(), null));
+        box.addView(sheetRow("⚙", "Customize controls", v -> showControlSettings(), null));
+        return box;
+    }
+
+    /** v2.7.0: Frame Mode dedicated sheet tab — View/Zoom/Rotate/Tools. */
+    private View sheetFrameTab() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(10), dp(6), dp(6));
+
+        box.addView(sheetLabel("VIEW"));
+        LinearLayout dm = new LinearLayout(this);
+        dm.setOrientation(LinearLayout.HORIZONTAL);
+        dm.setPadding(0, dp(4), 0, dp(4));
+        for (int i = 0; i < VIEW_LABELS.length; i++) {
+            final int m = i;
+            Button c = chip(VIEW_LABELS[i], v -> {
+                displayMode = m; if (viewer != null) viewer.setDisplayMode(m);
+                rebuildSheet();
+            });
+            if (displayMode == i) c.setTextColor(accentForMode());
+            dm.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        box.addView(dm, new LinearLayout.LayoutParams(-1, -2));
+
+        box.addView(sheetLabel("ZOOM"));
+        SeekBar zoom = new SeekBar(this);
+        zoom.setMax(100);
+        float curZoom = viewer != null ? viewer.getZoom() : 1f;
+        zoom.setProgress(Math.round(Math.max(0f, Math.min(1f, (curZoom - 1f) / 7f)) * 100));
+        zoom.setContentDescription("Zoom");
+        styleSeekBar(zoom, accentForMode());
+        zoom.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int p, boolean fromUser) {
+                if (!fromUser) return;
+                float z = 1f + (p / 100f) * 7f;
+                if (viewer != null) viewer.setZoom(z);
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        box.addView(zoom, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout zr = new LinearLayout(this);
+        zr.setOrientation(LinearLayout.HORIZONTAL);
+        zr.setPadding(0, dp(4), 0, dp(4));
+        Button zrBtn = chip("Reset zoom", v -> { if (viewer != null) viewer.resetZoom(); });
+        zr.addView(zrBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(zr, new LinearLayout.LayoutParams(-1, -2));
+
+        box.addView(sheetLabel("ROTATE"));
+        box.addView(sheetRow("↺", "Rotate left 90°", v -> { displayRotation = (displayRotation + 270) % 360; if (viewer != null) viewer.setFineRotation(displayRotation + frameFineRotation); }, "frame_rotate"));
+        box.addView(sheetRow("↻", "Rotate right 90°", v -> { displayRotation = (displayRotation + 90) % 360; if (viewer != null) viewer.setFineRotation(displayRotation + frameFineRotation); }, "frame_rotate"));
+        box.addView(sheetRow("360", "Fine rotate (drag) — " + (fineRotateMode ? "ON" : "OFF"), v -> toggleFineRotateMode(), "frame_fine360"));
+        box.addView(sheetRow("⛶", "Fullscreen", v -> toggleFullscreen(), "frame_fullscreen"));
+        return box;
+    }
+
+    /** v2.7.0: Color Correction sliders panel — dialog AUR sheet dono use karte hain. */
+    private LinearLayout colorCorrectionPanelView() {
+        float[] cur = ColorGrade.getCustom();
+        final float[] st = {
+                cur != null ? cur[0] : 0f,    // brightness
+                cur != null ? cur[1] : 1f,    // contrast
+                cur != null ? cur[2] : 1f,    // saturation
+                cur != null ? cur[3] : 0f,    // temperature (warm)
+                cur != null ? cur[4] : 0f,    // shadows
+                cur != null ? cur[5] : 0f };  // highlights
+        final String[] labels = {"Brightness", "Contrast", "Saturation", "Temperature", "Shadows", "Highlights"};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(4), dp(6), dp(4));
+        final TextView[] heads = new TextView[6];
+        for (int i = 0; i < 6; i++) {
+            final int idx = i;
+            TextView head = new TextView(this);
+            head.setTextColor(COLOR_TEXT);
+            head.setTextSize(13);
+            head.setTypeface(Typeface.DEFAULT_BOLD);
+            head.setText(labels[idx] + ": " + fmtCorrection(idx, st[idx]));
+            box.addView(head);
+            heads[idx] = head;
+            SeekBar bar = new SeekBar(this);
+            bar.setMax(200);
+            int prog = (idx == 1 || idx == 2) ? Math.round(st[idx] * 100f)
+                                              : Math.round(st[idx] * 100f) + 100;
+            bar.setProgress(Math.max(0, Math.min(200, prog)));
+            bar.setContentDescription(labels[idx]);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar b, int p, boolean fromUser) {
+                    if (!fromUser) return;
+                    if (idx == 1 || idx == 2) st[idx] = p / 100f;
+                    else st[idx] = (p - 100) / 100f;
+                    heads[idx].setText(labels[idx] + ": " + fmtCorrection(idx, st[idx]));
+                    ColorGrade.setCustom(st[0], st[1], st[2], st[3], st[4], st[5]);
+                    if (videoView != null) videoView.requestLookRedraw();   // MP: LIVE
+                }
+                @Override public void onStartTrackingTouch(SeekBar b) { }
+                @Override public void onStopTrackingTouch(SeekBar b) {
+                    if (mode == MODE_FRAME) regradeFrameForCorrection();    // Frame: chhorne par
+                }
+            });
+            box.addView(bar);
+        }
+        LinearLayout resetRow = new LinearLayout(this);
+        resetRow.setOrientation(LinearLayout.HORIZONTAL);
+        resetRow.setPadding(0, dp(6), 0, dp(4));
+        Button reset = chip("Reset correction", v -> {
+            ColorGrade.clearCustom();
+            if (videoView != null) videoView.requestLookRedraw();
+            if (mode == MODE_FRAME) regradeFrameForCorrection();
+            Toast.makeText(this, "Color Correction reset", Toast.LENGTH_SHORT).show();
+        });
+        resetRow.addView(reset, new LinearLayout.LayoutParams(-2, -2));
+        box.addView(resetRow);
         return box;
     }
 
@@ -2212,6 +2619,54 @@ public class MainActivity extends Activity {
         b.setMinimumHeight(dp(40));
         b.setOnClickListener(l);
         return b;
+    }
+
+    /** v2.7.0: icon-only rounded 48dp button — white 90%, ripple press (minimal design). */
+    private Button iconBtn(String glyph, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(glyph);
+        b.setAllCaps(false);
+        b.setTextColor(0xE6FFFFFF);
+        b.setTextSize(18);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinimumWidth(0); b.setMinWidth(0);
+        b.setMinimumHeight(dp(48));
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF),
+                roundRect(0x00000000, 24, 0, 0),
+                roundRect(0xFFFFFFFF, 24, 0, 0)));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    /** v2.7.0: small pill chip (glass) — speed/seek-step/segmented rows. */
+    private Button chip(String label, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(0xE6FFFFFF);
+        b.setTextSize(13);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setSingleLine(true);
+        b.setBackground(roundRect(0x1AFFFFFF, 20, 1, 0x33FFFFFF));
+        b.setPadding(dp(14), dp(6), dp(14), dp(6));
+        b.setMinimumWidth(0); b.setMinWidth(0);
+        b.setMinimumHeight(dp(40));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    /** v2.7.0: top/bottom gradient scrim (controls visible hone par hi). */
+    private View makeScrim(boolean top) {
+        View v = new View(this);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                top ? new int[]{0xB3000000, 0x00000000} : new int[]{0x00000000, 0xB3000000});
+        v.setBackground(g);
+        return v;
     }
 
     /** Bare big transport icon (center row) — no box, YouTube-style. */
@@ -2266,7 +2721,7 @@ public class MainActivity extends Activity {
                     GradedVideoView.setLookPreset(0);
                     ColorGrade.clearCustom();   // v2.5.12: correction bhi reset
                     if (videoView != null) videoView.requestLookRedraw();
-                    speedIndex = 4;   // 1.00x
+                    speedIndex = 5;   // 1.00x (v2.7.0 index 5)
                     if (speedPillBtn != null) speedPillBtn.setText(formatSpeed(PLAYBACK_SPEEDS[speedIndex]));
                     applyPlayerSpeed();
                     playbackFps = 0;   // AUTO
@@ -2537,6 +2992,8 @@ public class MainActivity extends Activity {
             }
         }
         setControlViewVisible(playerBottom, visible);
+        if (scrimTop != null) scrimTop.setVisibility(visible ? View.VISIBLE : View.GONE);       // v2.7.0
+        if (scrimBottom != null) scrimBottom.setVisibility(visible ? View.VISIBLE : View.GONE); // v2.7.0
         ui.removeCallbacks(playerControlsAutoHide);
         if (visible) schedulePlayerControlsHide();
     }
@@ -2565,7 +3022,7 @@ public class MainActivity extends Activity {
     private void schedulePlayerControlsHide() {
         ui.removeCallbacks(playerControlsAutoHide);
         if (mode == MODE_PLAYER && videoView != null && playerPrepared && controlsVisible)
-            ui.postDelayed(playerControlsAutoHide, 30_000L);
+            ui.postDelayed(playerControlsAutoHide, 3_000L);   // v2.7.0: 3s auto-hide
     }
 
     private void togglePlayer() {
@@ -2630,7 +3087,8 @@ public class MainActivity extends Activity {
     /** V2.0.6: brief on-screen ±5s indicator for double-tap seeks. */
     private void flashSeek(boolean forward) {
         if (seekFlash == null) return;
-        seekFlash.setText(forward ? "5s »" : "« 5s");
+        String step = (seekStepMs() / 1000L) + "s";
+        seekFlash.setText(forward ? step + " »" : "« " + step);
         // Pill us side par pop hota hai jahan double-tap hua (left/right 35% zone).
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) seekFlash.getLayoutParams();
         lp.gravity = Gravity.CENTER_VERTICAL | (forward ? Gravity.END : Gravity.START);
@@ -2861,10 +3319,17 @@ public class MainActivity extends Activity {
         v.setTranslationY(playerPanY);
     }
 
-    private void setHoldSlow(boolean active) {
-        if (holdSlow == active) return;
-        holdSlow = active;
+    /** v2.7.0: long-press hold = 2x speed boost (HW path; release par clean restore). */
+    private void setHoldBoost(boolean active) {
+        if (holdBoost == active) return;
+        holdBoost = active;
         applyPlayerSpeed();
+    }
+
+    /** v2.7.0: effective speed — boost ON par base×2 (max 2.0x), warna base. */
+    private double boostedSpeed() {
+        double base = PLAYBACK_SPEEDS[speedIndex];
+        return holdBoost ? Math.min(2.0, base * 2.0) : base;
     }
 
     private void applyPlayerSpeed() {
@@ -2889,7 +3354,7 @@ public class MainActivity extends Activity {
         }
         if (!videoView.isPlaying()) return;
         resetHwSpeedWatchdog();
-        double speed = PlaybackMath.effectiveSpeed(PLAYBACK_SPEEDS[speedIndex], holdSlow);
+        double speed = boostedSpeed();
         // 1.0x (default) par setPlaybackParams SKIP — MediaPlayer ka default speed
         // 1.0 hai, aur ye call Samsung par decoder pipeline churn = black/green
         // glitches. Sirf tab call karo jab applied speed sach mein badle.
@@ -2921,7 +3386,7 @@ public class MainActivity extends Activity {
      * engine takes over seamlessly (preserving the user's 0.5x freeze complaint fix).
      */
     private void watchHwSlowSpeed() {
-        double speed = PlaybackMath.effectiveSpeed(PLAYBACK_SPEEDS[speedIndex], holdSlow);
+        double speed = boostedSpeed();
         if (slowActive || videoView == null || !playerPrepared || !videoView.isPlaying()
                 || Math.abs(speed - 0.5) > 0.001) {
             resetHwSpeedWatchdog();
@@ -2954,7 +3419,8 @@ public class MainActivity extends Activity {
     }
 
     private boolean useDecodedSlow() {
-        return useDecodedSlow(PlaybackMath.effectiveSpeed(PLAYBACK_SPEEDS[speedIndex], holdSlow));
+        // v2.7.0: 2x boost HW path par hi (slow pipeline trigger NA ho — safety #2).
+        return useDecodedSlow(boostedSpeed()) && !holdBoost;
     }
 
     /**
@@ -3085,7 +3551,7 @@ public class MainActivity extends Activity {
             // Hardening spec S2.3: exact delta-PTS pacing with a one-frame (16.666 ms)
             // floor — VFR-safe and never faster than the display can show.
             long deltaPtsUs = Math.max(16_666L, src.ptsUs[index + 1] - src.ptsUs[index]);
-            double speed = PlaybackMath.effectiveSpeed(PLAYBACK_SPEEDS[speedIndex], holdSlow);
+            double speed = boostedSpeed();
             long interval = Math.max(1L, Math.round(deltaPtsUs / 1000.0 / speed));
             long spent = android.os.SystemClock.uptimeMillis() - begun;
             ui.postDelayed(slowFrameTick, Math.max(1L, interval - spent));
@@ -3096,7 +3562,7 @@ public class MainActivity extends Activity {
     /** V2.0: decode-ahead buffer sized by playback speed (0.25x / 0.10x / 0.05x). */
     private void prefetchSlowAhead(long sid, FrameSource src, int currentIndex) {
         if (frameCache == null || !slowActive) return;
-        double speed = PlaybackMath.effectiveSpeed(PLAYBACK_SPEEDS[speedIndex], holdSlow);
+        double speed = boostedSpeed();
         int ahead = speed <= 0.05 ? 40 : speed <= 0.10 ? 28 : 16;
         final long genAtSubmit = slowGeneration.get();
         frameCache.prefetchAhead(sid, src, currentIndex + 1, ahead, getSlowDecoder(),
@@ -3161,7 +3627,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(playerTick);
         ui.removeCallbacks(playerControlsAutoHide);
         ui.removeCallbacks(zoomPanRefresh);
-        holdSlow = false;
+        holdBoost = false;
         stopSlowMotion(true);
         resetHwSpeedWatchdog();
         hwSpeedApplied = 1f;
@@ -3358,18 +3824,7 @@ public class MainActivity extends Activity {
         registerControl("top_back", back);
         row.addView(back, new LinearLayout.LayoutParams(dp(42), dp(40)));
 
-        // Prev/Next video navigation buttons
-        Button prevV = pillIcon("◀", v -> previousVideo());
-        prevV.setContentDescription("Previous video");
-        registerControl("frame_prev", prevV);
-        row.addView(prevV, new LinearLayout.LayoutParams(dp(42), dp(40)));
-
-        Button nextV = pillIcon("▶", v -> nextVideo());
-        nextV.setContentDescription("Next video");
-        registerControl("frame_next", nextV);
-        row.addView(nextV, new LinearLayout.LayoutParams(dp(42), dp(40)));
-
-        TextView title = text(currentName == null ? "FRAME MODE" : currentName, 13, Color.WHITE, true);
+        TextView title = text(currentName == null ? "FRAME MODE" : currentName, 12, 0xB3FFFFFF, false);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         title.setShadowLayer(dp(3), 0, 0, 0xCC020810);
@@ -3379,20 +3834,23 @@ public class MainActivity extends Activity {
         tlp.rightMargin = dp(8);
         row.addView(title, tlp);
 
+        // v2.7.0: minimal top — ⛶/↻/360/🎨 → sheet (View/Color/Tools tabs)
         LinearLayout pill = glassPill();
         Button fs = pillIcon("⛶", v -> toggleFullscreen());
         fs.setContentDescription("Fullscreen");
         pill.addView(fs, new LinearLayout.LayoutParams(dp(44), dp(40)));
-        Button look = pillIcon("🎨", v -> showLookPopup(v, true));
+        Button look = pillIcon("🎨", v -> openSheet(SHEET_COLOR));
         look.setContentDescription("Quality look");
+        registerControl("frame_look", look);
         pill.addView(look, new LinearLayout.LayoutParams(dp(44), dp(40)));
         Button rot = pillIcon("↻", v -> cycleFrameRotation());
         rot.setContentDescription("Rotate frame");
         pill.addView(rot, new LinearLayout.LayoutParams(dp(44), dp(40)));
-        Button fineRot = pillIcon("360", v -> toggleFineRotateMode());   // v2.4.6: font-proof label
+        Button fineRot = pillIcon("360", v -> openSheet(SHEET_VIEW));
         fineRot.setTextSize(11);
         fineRot.setContentDescription("Fine rotate 360");
-        pill.addView(fineRot, new LinearLayout.LayoutParams(dp(44), dp(40)));   // v2.4.6 FIX: pill mein add missing tha
+        registerControl("frame_fine360", fineRot);
+        pill.addView(fineRot, new LinearLayout.LayoutParams(dp(44), dp(40)));
         Button more = pillIcon("⋮", this::showFrameMenu);
         more.setContentDescription("More options");
         registerControl("top_menu", more);
@@ -3543,11 +4001,11 @@ public class MainActivity extends Activity {
     private LinearLayout buildFramePanel(boolean land) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        // Glass look: sheet background hata — floating info + glass pills (player jaisa).
-        box.setPadding(dp(10), dp(4), dp(10), dp(10));
+        box.setPadding(dp(12), dp(4), dp(12), dp(8));
 
+        // v2.7.0: top info line (12sp mono) — frame seek ke upar
         frameInfo = new TextView(this);
-        frameInfo.setTextSize(11);
+        frameInfo.setTextSize(12);
         frameInfo.setTextColor(COLOR_FRAME_A);
         frameInfo.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         frameInfo.setSingleLine(true);
@@ -3555,6 +4013,7 @@ public class MainActivity extends Activity {
         frameInfo.setPadding(dp(4), dp(1), dp(4), dp(2));
         box.addView(frameInfo);
 
+        // Slim frame seek (12sp tabular)
         frameSeek = new SeekBar(this);
         styleSeekBar(frameSeek, COLOR_FRAME_A);
         frameSeek.setContentDescription("Frame position");
@@ -3567,71 +4026,41 @@ public class MainActivity extends Activity {
         });
         box.addView(frameSeek);
 
-        // Frame navigation glass pill: -10 -1 ▶ +1 +10 (long-press repeat preserved).
-        LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.HORIZONTAL);
-        rows.setGravity(Gravity.CENTER_VERTICAL);
+        // Row: [-1][▶][+1] + [FPS chip][≡ sheet]
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(4), dp(6), dp(4));
 
-        LinearLayout navPill = glassPill();
-        // v2.4.4 (user request): fullscreen par step/action buttons CHOTE — normal
-        // mode mein normal size.  Visibility Customize Controls se hi aati hai.
-        boolean compact = fullscreen;
-        int  pillH   = compact ? dp(30) : dp(40);
-        int  pillW1  = compact ? dp(34) : dp(46);
-        int  pillW10 = compact ? dp(38) : dp(48);
-        float pillText = compact ? 11f : 13f;
-        Button back10 = pillIcon("-10", v -> { manualStep(-10); resetFrameControlsTimer(); });
-        back10.setTextSize(pillText);
-        Button back1 = pillIcon("-1", null);
-        framePlayButton = pillIcon("▶", v -> { toggleAutoPlay(); resetFrameControlsTimer(); });
-        Button next1 = pillIcon("+1", null);
-        Button next10 = pillIcon("+10", v -> { manualStep(10); resetFrameControlsTimer(); });
-        next10.setTextSize(pillText);
-        registerControl("frame_nav", back10);
-        registerControl("frame_nav", back1);
-        registerControl("frame_play", framePlayButton);
-        registerControl("frame_nav", next1);
-        registerControl("frame_nav", next10);
-        back10.setContentDescription("Back 10 frames");
+        Button back1 = iconBtn("-1", v -> { manualStep(-1); resetFrameControlsTimer(); });
         back1.setContentDescription("Previous frame");
+        registerControl("frame_nav", back1);
+        row.addView(back1, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        framePlayButton = iconBtn("▶", v -> { toggleAutoPlay(); resetFrameControlsTimer(); });
+        framePlayButton.setTextSize(24);
+        registerControl("frame_play", framePlayButton);
+        row.addView(framePlayButton, new LinearLayout.LayoutParams(dp(56), dp(48)));
+
+        Button next1 = iconBtn("+1", v -> { manualStep(1); resetFrameControlsTimer(); });
         next1.setContentDescription("Next frame");
-        next10.setContentDescription("Forward 10 frames");
-        attachFrameRepeatButton(back1, -1);
-        attachFrameRepeatButton(next1, 1);
-        navPill.addView(back10, new LinearLayout.LayoutParams(pillW10, pillH));
-        navPill.addView(back1, new LinearLayout.LayoutParams(pillW1, pillH));
-        navPill.addView(framePlayButton, new LinearLayout.LayoutParams(pillW1, pillH));
-        navPill.addView(next1, new LinearLayout.LayoutParams(pillW1, pillH));
-        navPill.addView(next10, new LinearLayout.LayoutParams(pillW10, pillH));
-        rows.addView(navPill, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        registerControl("frame_nav", next1);
+        row.addView(next1, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        rows.addView(new android.widget.Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        row.addView(new android.widget.Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        // Actions glass pill: FPS — SAVE — zoom −/＋.
-        LinearLayout actionsPill = glassPill();
-        fpsButton = pillIcon("FPS", v -> { showFpsDialog(); resetFrameControlsTimer(); });
-        fpsButton.setTextSize(compact ? 10f : 12f);
-        Button save = pillIcon("SAVE", v -> { saveCurrentFrame(); resetFrameControlsTimer(); });
-        save.setTextSize(compact ? 10f : 12f);
-        registerControl("frame_save", save);
-        Button zoomOut = pillIcon("−", v -> { if (viewer != null) viewer.zoomBy(0.8f); resetFrameControlsTimer(); });
-        Button zoomIn = pillIcon("＋", v -> { if (viewer != null) viewer.zoomBy(1.25f); resetFrameControlsTimer(); });
-        zoomOut.setContentDescription("Zoom out");
-        zoomIn.setContentDescription("Zoom in");
+        fpsButton = chip("FPS AUTO", v -> { showFpsDialog(); resetFrameControlsTimer(); });
         fpsButton.setContentDescription("Frame rate");
-        save.setContentDescription("Save frame");
-        actionsPill.addView(fpsButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, pillH));
-        actionsPill.addView(save, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, pillH));
-        actionsPill.addView(zoomOut, new LinearLayout.LayoutParams(pillW1, pillH));
-        actionsPill.addView(zoomIn, new LinearLayout.LayoutParams(pillW1, pillH));
-        rows.addView(actionsPill, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        registerControl("frame_fps", fpsButton);
+        row.addView(fpsButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
 
-        box.addView(rows, new LinearLayout.LayoutParams(
+        Button sheetBtn = iconBtn("≡", v -> openSheet(SHEET_FRAME));
+        sheetBtn.setContentDescription("More controls");
+        registerControl("frame_sheet", sheetBtn);
+        row.addView(sheetBtn, new LinearLayout.LayoutParams(dp(44), dp(48)));
+
+        box.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        applyControlOrder(navPill);
-        applyControlOrder(actionsPill);
         return box;
     }
 
@@ -3974,7 +4403,7 @@ public class MainActivity extends Activity {
     private void scheduleFrameControlsHide() {
         ui.removeCallbacks(frameControlsAutoHide);
         if (mode == MODE_FRAME && frameControlsVisible && !frameRepeatActive)
-            ui.postDelayed(frameControlsAutoHide, 30_000L);
+            ui.postDelayed(frameControlsAutoHide, 3_000L);   // v2.7.0: 3s auto-hide
     }
 
     private void resetFrameControlsTimer() {
@@ -4102,12 +4531,18 @@ public class MainActivity extends Activity {
     private Runnable playerSeekRefine;
 
     private void seekRefine(long targetMs) {
+        // v2.7.0 safety #4: A-B active ho to refined seek A-B range ke andar clamp
+        // (loop-back ke saath fight na ho).
+        if (abRepeatEnabled && abStartMs >= 0 && abEndMs > abStartMs) {
+            targetMs = Math.max(abStartMs, Math.min(abEndMs, targetMs));
+        }
         final long gen = ++playerSeekGen;
+        final long finalTargetMs = targetMs;   // v2.7.0: final for lambda capture
         ui.removeCallbacks(playerSeekRefine);
         playerSeekRefine = () -> {
             if (gen == playerSeekGen && !slowActive && playerPrepared
                     && mediaPlayer != null && videoView != null && !videoView.isPlaying())
-                mediaPlayer.seekTo(targetMs, MediaPlayer.SEEK_CLOSEST);
+                mediaPlayer.seekTo(finalTargetMs, MediaPlayer.SEEK_CLOSEST);
         };
         ui.postDelayed(playerSeekRefine, 350L);
     }
