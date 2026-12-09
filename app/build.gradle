@@ -10,8 +10,8 @@ android {
         applicationId 'com.truenain.app'
         minSdk 29
         targetSdk 35
-        versionCode 2700
-        versionName '2.7.0'
+        versionCode 2703
+        versionName '2.7.3'
     }
 
     def signingPropsFile = rootProject.file('keystore.properties')
