@@ -6,12 +6,12 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 
 ---
 
-## v2.7.0 (2700) — 2026-12-09 — UI/UX REDESIGN + 6 SAFETY FIXES
+## v2.7.3 (2703) — 2026-12-10 — UI/UX RESTYLE-ONLY: naya look, PURANI JAGAH
 **CODE REVIEWED** — ✅ YES (owner verified design spec)
 **BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
 **DEVICE VERIFIED** — ❌ NO (owner self-test pending — checklist P1–P12)
 
-### UI/UX REDESIGN (v2.7.0) — Modern minimal gesture-first player (MX Player Pro / Infuse style)
+### UI/UX RESTYLE (v2.7.3) — Modern minimal gesture-first player (MX Player Pro / Infuse style)
 - **Media Player:**
   - Top bar: ‹ + title + ⋮ (minimal) — ⛶ ↻ 360 → bottom sheet View tab
   - Bottom: 2 slim rows — Row1: time/seek/duration (12sp tabular) | Row2: ⏮ ▶/⏸ ⏭ | 1.0x | ≡ sheet
@@ -23,7 +23,7 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 - **Auto-hide 3s** (both modes) · tap toggle · scrim visibility tied to controls
 - **Gestures:** Double-tap = ±seekStep (pref 5/10s) · Long-press = 2x HW boost (release = clean restore) · Scrub/Brightness/Volume/Pinch/Double-tap/Long-press preserved · A-B loop + auto-next + seekRefine guards (Safety #4) · Seek-step pref (5/10s) from prefs (Safety #5) · Photo Editor fit/rotate/no black · Customize Controls hide/reorder works (Safety #6)
 
-### 6 SAFETY FIXES (v2.7.0)
+### 6 SAFETY FIXES (v2.7.3)
 1. **SPEED INDEX:** PLAYBACK_SPEEDS 7→9 entries. 1.00x index 4→5. Default speedIndex=5. Remap persisted speedIndex.
 2. **LOW-SPEED PIPELINE:** 0.05/0.10/0.25x → slow-decode pipeline (slowActive/renderSlowFrame). long-press 2x → HW path; release → clean restore.
 3. **LONG-PRESS 2x:** Stationary finger only; cancel on move/scrub/pinch/double-tap; no conflict.
@@ -31,7 +31,32 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 5. **SEEK-STEP:** double-tap amount + flashSeek text from seek_step pref (5/10s default 10s). Hardcoded ±5 REMOVED.
 6. **CUSTOMIZE CONTROLS:** Sheet items hide works. applyControlOrder safe. Order prefs no crash.
 
-**PHONE TEST CHECKLIST:** [ ] MP 2-row bottom, [ ] Sheet 4 tabs work, [ ] Frame [-1][▶][+1]+sheet, [ ] Double-tap ±10s/seekStep, [ ] Long-press=2x HW, [ ] A-B loop, [ ] Customize hide/reorder, [ ] Photo Editor fit/rotate, [ ] v2.6.9 fixes intact (blue flash GONE), [ ] 4K/DeX OK
+### v2.7.1/v2.7.2 FIXES RETAINED
+- **v2.7.1:** Sheet color fix (0xF20B0F14), empty fix (rebuildSheet after show), sheet openSheet only
+- **v2.7.2:** Frame bar row2 (on-display controls), frame_fps/frame_zoom register
+
+### v2.7.3 CHANGES
+- **RESTORE v2.6.9 positions:** 
+  - MP Top: ⛶ ↻ 360 wapas (sheet View tab)
+  - MP Bottom: ⏮ ⏪ ▶/⏸ ⏩ ⏭ transport row + [▣ 📷] + [− ＋ 1.0x 🎨] pills wapas
+  - Frame Top: ⛶ 🎨 ↻ 360 + ◀▶ frame_prev/next wapas
+  - Frame Panel: nav pill [-10 -1 ▶ +1 +10] + actions pill [FPS SAVE − ＋] wapas
+  - showPlayerMenu/showFrameMenu: sab original items wapas
+- **MENUS:** "Controls Sheet" ADD (showPlayerMenu + showFrameMenu Tools)
+- **SPEED:** speedIndex=5 + 9 speeds (HEAD) qaim — 1.0x label CURRENT array se
+- **frameInfo:** SIRF buildFramePanel mein assign (top bar mein duplicate NAHI)
+- **Visual:** flat glass buttons, slim seek + tnum, scrims, 3s auto-hide, COLOR_BG 0xFF0B0F14
+
+### 6 SAFETY FIXES (v2.7.0→v2.7.3 qaim)
+1. **SPEED INDEX:** 7→9 entries, 1.00x index 5 (HEAD qaim)
+2. **LOW-SPEED PIPELINE:** 0.05/0.10/0.25x → slow-decode pipeline, long-press 2x → HW path
+3. **LONG-PRESS 2x:** Stationary finger only; cancel on move/scrub
+4. **A-B LOOP:** B→seekTo(A); completion/seekRefine guard auto-next
+5. **SEEK-STEP:** double-tap amount + flashSeek from seek_step pref (5/10s)
+6. **CUSTOMIZE CONTROLS:** Sheet items hide works, applyControlOrder safe
+
+### v2.6.9 FIX RETAINED
+- SharpScale R/B swap (blue flash FIX) — v2.5.13 se mojood tha
 
 ---
 
