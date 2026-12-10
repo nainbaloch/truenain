@@ -152,7 +152,7 @@ public final class PhotoEditorActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     lastTouchX = event.getX(); lastTouchY = event.getY(); isDragging = true; return true;
                 case MotionEvent.ACTION_MOVE:
-                    if (isDragging && userScale > 1.001f) {
+                    if (isDragging && userScale >= 1.0f) {
                         panX += event.getX() - lastTouchX;
                         panY += event.getY() - lastTouchY;
                         lastTouchX = event.getX(); lastTouchY = event.getY();
@@ -286,15 +286,17 @@ public final class PhotoEditorActivity extends Activity {
         return Math.max(1f, Math.min(MAX_ZOOM, s));   // min = fit → khaali kinare nahi
     }
 
-    /** fitScale = image ko screen mein poori tarah fit karta hai. */
+    /** fillScale = image screen ko bhar de (crop karega agar aspect ratio mismatch).
+     *  Black bars (letterbox/pillarbox) khatam. */
     private void computeFit() {
         if (rotatedBitmap == null || imageView.getWidth() == 0 || imageView.getHeight() == 0) return;
         int w = rotatedBitmap.getWidth(), h = rotatedBitmap.getHeight();
-        fitScale = Math.min(imageView.getWidth() / (float) w, imageView.getHeight() / (float) h);
+        fitScale = Math.max(imageView.getWidth() / (float) w, imageView.getHeight() / (float) h);
         if (fitScale <= 0f) fitScale = 1f;
     }
 
-    /** pan ko image ke andar hi rakhta hai (image screen se bahar nahi jaati). */
+    /** pan ko image ke andar hi rakhta hai (image screen se bahar nahi jaati).
+     *  With fill-scale (min zoom = 1 = fill), image is always >= screen size. */
     private void clampPan() {
         if (rotatedBitmap == null || imageView.getWidth() == 0) return;
         float shownW = rotatedBitmap.getWidth() * fitScale * userScale;
