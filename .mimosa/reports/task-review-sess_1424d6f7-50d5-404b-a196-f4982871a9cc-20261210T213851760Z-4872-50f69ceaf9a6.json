@@ -1,0 +1,234 @@
+{
+  "schema_version": "mimosa-task-review/v2",
+  "run_id": "20261210T213851760Z-4872-50f69ceaf9a6",
+  "run_status": "inconclusive",
+  "errors": [
+    {
+      "stage": "scan",
+      "target": "fix_nav_v275.py",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "scan",
+      "target": "app/src/main/java/com/truenain/app/MainActivity.java",
+      "reason": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+    },
+    {
+      "stage": "supply-chain-check",
+      "target": ".",
+      "reason": "stop_budget_exhausted: focused supply-chain check was not run before the gate budget"
+    }
+  ],
+  "coverage": {
+    "schema_version": "mimosa-hook-coverage/v1",
+    "status": "partial",
+    "scope": "hook_observed_diff",
+    "baseline": {
+      "complete": true,
+      "captured_files": 21,
+      "candidate_limit": 5000,
+      "truncated": false,
+      "enumeration_error_count": 0,
+      "snapshot_error_count": 0,
+      "compensated_target_count": 3
+    },
+    "change_tracking": {
+      "touched_observed": 2,
+      "touched_retained": 2,
+      "truncated": false,
+      "bash_mutation": true,
+      "bash_discovered": 3,
+      "bash_discovery_limit": 80,
+      "bash_discovery_truncated": false
+    },
+    "candidates": {
+      "eligible_files": 3,
+      "selected_files": 3,
+      "limit": 20,
+      "truncated": false
+    },
+    "scanning": {
+      "required_files": 2,
+      "scanned_files": 0,
+      "skipped_files": 0,
+      "failed_files": 2,
+      "project_checks_required": 1,
+      "project_checks_completed": 0
+    },
+    "notification": {
+      "eligible_findings": 0,
+      "detailed_findings": 0,
+      "detail_limit": 3,
+      "truncated": false
+    },
+    "reason_counts": {
+      "scanner_failed": 2,
+      "stop_budget_exhausted": 1,
+      "project_check_failed": 3
+    },
+    "reasons": [
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "fix_nav_v275.py",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/truenain/app/MainActivity.java",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "stop_budget_exhausted",
+        "stage": "supply-chain-check",
+        "target": ".",
+        "detail": "focused supply-chain check was not run before the gate budget",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "fix_nav_v275.py",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/truenain/app/MainActivity.java",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affects_completion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "supply-chain-check",
+        "target": ".",
+        "detail": "stop_budget_exhausted: focused supply-chain check was not run before the gate budget",
+        "affects_completion": true
+      }
+    ],
+    "reasons_truncated": false
+  },
+  "generated_at": "2026-12-10T21:38:51.760Z",
+  "session_id": "sess_1424d6f7-50d5-404b-a196-f4982871a9cc",
+  "target": ".",
+  "revision": "ea9d2b526ddf6e8f7a6039fcad1d59b8b8e5a8bc",
+  "rules_version": "unavailable",
+  "diff_hash": "cd5271f8884ed138042c1b2a824137753c9b1b345919de17a010a04e0aec3023",
+  "diff": {
+    "algorithm": "sha256",
+    "changed_file_count": 3,
+    "changed_files": [
+      {
+        "file": "app/build.gradle",
+        "ranges": [
+          {
+            "start": 13,
+            "end": 14
+          }
+        ],
+        "before_hash": "aa0fe57d3293011a760e02c85482c07aef66e8c2df6c96e85d014492e56d7384",
+        "after_hash": "0930019a1649cf2e49763707e6b87fd42c4394593afe693137b0f3f3f4d7d4ee"
+      },
+      {
+        "file": "app/src/main/java/com/truenain/app/MainActivity.java",
+        "ranges": [
+          {
+            "start": 383,
+            "end": 446
+          },
+          {
+            "start": 1541,
+            "end": 1542
+          },
+          {
+            "start": 1549,
+            "end": 1550
+          },
+          {
+            "start": 1555,
+            "end": 1556
+          },
+          {
+            "start": 1563,
+            "end": 1564
+          },
+          {
+            "start": 1660,
+            "end": 1660
+          },
+          {
+            "start": 4886,
+            "end": 4895
+          }
+        ],
+        "before_hash": "f8af6370b402141da05e847a472a0b6bfed4a75d3282c8df65ee85aee3468f5d",
+        "after_hash": "4c1df3b1691222d411ca73aa79052a7cc9c70a8feb646a0c66f93e668b6cdf04"
+      },
+      {
+        "file": "fix_nav_v275.py",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 221
+          }
+        ],
+        "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after_hash": "bb9adcffb09846ef0231795ad2e3fced18ff9af35d5b388d2fa9f640b118e91d"
+      }
+    ]
+  },
+  "timing": {
+    "started_at": "2026-12-10T21:38:48.695Z",
+    "completed_at": "2026-12-10T21:38:51.760Z",
+    "duration_ms": 3065,
+    "measurement": "hook_wall_clock"
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "model_calls": 0,
+    "measurement": "known-zero"
+  },
+  "telemetry": {
+    "schemaVersion": "mimosa-gate-telemetry/v1",
+    "profile": "gate",
+    "operation": "Stop",
+    "outcome": "partial/INCONCLUSIVE",
+    "latencyMs": 3065,
+    "peakMemoryBytes": 100757504,
+    "memoryMeasurement": "max-observed-process-rss",
+    "scannedFiles": 0,
+    "cache": {
+      "hits": 0,
+      "misses": 0,
+      "measurement": "not-applicable"
+    },
+    "denyCount": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "total": 0,
+      "modelCalls": 0,
+      "measurement": "known-zero"
+    }
+  },
+  "finding_count": 0,
+  "rewake_finding_count": 0,
+  "evidence_boundary": {
+    "scan": "candidate",
+    "static_fix_verification": "observed_static_only",
+    "runtime_verification": "not_performed"
+  },
+  "finding_events": [],
+  "findings": [],
+  "artifacts": {
+    "immutable_report": ".mimosa/reports/task-review-sess_1424d6f7-50d5-404b-a196-f4982871a9cc-20261210T213851760Z-4872-50f69ceaf9a6.json",
+    "latest_report": ".mimosa/reports/task-review-sess_1424d6f7-50d5-404b-a196-f4982871a9cc.json",
+    "history_summary": ".mimosa/history/run-20261210T213851760Z-4872-50f69ceaf9a6.json"
+  }
+}

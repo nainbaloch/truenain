@@ -152,7 +152,7 @@ public final class PhotoEditorActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     lastTouchX = event.getX(); lastTouchY = event.getY(); isDragging = true; return true;
                 case MotionEvent.ACTION_MOVE:
-                    if (isDragging && userScale >= 1.0f) {
+                    if (isDragging && userScale > 1.001f) {
                         panX += event.getX() - lastTouchX;
                         panY += event.getY() - lastTouchY;
                         lastTouchX = event.getX(); lastTouchY = event.getY();
@@ -286,12 +286,12 @@ public final class PhotoEditorActivity extends Activity {
         return Math.max(1f, Math.min(MAX_ZOOM, s));   // min = fit → khaali kinare nahi
     }
 
-    /** fillScale = image screen ko bhar de (crop karega agar aspect ratio mismatch).
-     *  Black bars (letterbox/pillarbox) khatam. */
+    /** v2.7.6: FIT default (wapas) — poori image screen mein fit, koi crop nahi.
+     *  (v2.7.5 fill-screen regression tha: save WYSIWYG crop kar deta tha.) */
     private void computeFit() {
         if (rotatedBitmap == null || imageView.getWidth() == 0 || imageView.getHeight() == 0) return;
         int w = rotatedBitmap.getWidth(), h = rotatedBitmap.getHeight();
-        fitScale = Math.max(imageView.getWidth() / (float) w, imageView.getHeight() / (float) h);
+        fitScale = Math.min(imageView.getWidth() / (float) w, imageView.getHeight() / (float) h);
         if (fitScale <= 0f) fitScale = 1f;
     }
 

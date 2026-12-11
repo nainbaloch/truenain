@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-delivery-20261210T211719350Z-6456-1ea238ee4473",
+  "runId": "20261210T211719350Z-6456-1ea238ee4473",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "StopDelivery"
+  },
+  "revision": "ea9d2b526ddf6e8f7a6039fcad1d59b8b8e5a8bc",
+  "diffHash": "910c37e7d37aaa758c34e30dfe6dd6b1da2fe2b6ab75527f25711c345e4d5671",
+  "rulesVersion": "unavailable",
+  "sessionHash": "5f49e17e6e2637a55192058a80dba2f2e6114db2b5eaccce1c58b0ba1acc3d28",
+  "reportRef": ".mimosa/reports/task-review-sess_1424d6f7-50d5-404b-a196-f4982871a9cc-20261210T211719350Z-6456-1ea238ee4473.json",
+  "events": [
+    {
+      "eventId": "hook-1ba8c8f6ad5df05cfcdaa8514561d7c8",
+      "findingId": "mimosa-e49ceef3c9db9b51b92f9f5c",
+      "type": "finding_blocked",
+      "at": "2026-12-10T21:17:20.665Z",
+      "identity": {
+        "projectRelativeFile": "fix_restore.py",
+        "ruleId": "security",
+        "codeEvidenceHash": "bce9c7f746962ac78c998ef20c848483830a4d0a02896ffacf47e3bad9f1250a",
+        "confidence": "stable"
+      },
+      "scope": "direct",
+      "line": 89,
+      "endLine": 89,
+      "reasonCode": "stop_rewake",
+      "reportedToAgent": true,
+      "evidence": {
+        "kind": "source",
+        "boundary": "candidate",
+        "producer": "deterministic",
+        "evidenceHash": "bce9c7f746962ac78c998ef20c848483830a4d0a02896ffacf47e3bad9f1250a"
+      },
+      "sequence": 0
+    }
+  ],
+  "observedFindingIds": [],
+  "verifiedFiles": [],
+  "recordedAt": "2026-12-10T21:17:21.944Z"
+}

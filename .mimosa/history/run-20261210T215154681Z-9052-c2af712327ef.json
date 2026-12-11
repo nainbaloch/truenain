@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20261210T215154681Z-9052-c2af712327ef",
+  "runStatus": "inconclusive",
+  "errors": [
+    "scan:app/src/main/java/com/truenain/app/PhotoEditorActivity.java: scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+  ],
+  "target": ".",
+  "revision": "ea9d2b526ddf6e8f7a6039fcad1d59b8b8e5a8bc",
+  "diffHash": "5efa0258d6495000cb618731de1c14298505feb096fdd7f58b7b84eb3ad79f50",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-12-10T21:51:54.681Z",
+  "timing": {
+    "startedAt": "2026-12-10T21:51:50.777Z",
+    "completedAt": "2026-12-10T21:51:54.681Z",
+    "durationMs": 3904
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "scanner_failed": 1,
+      "project_check_failed": 1
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_1424d6f7-50d5-404b-a196-f4982871a9cc-20261210T215154681Z-9052-c2af712327ef.json"
+}

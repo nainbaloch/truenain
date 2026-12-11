@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20261210T211719350Z-6456-1ea238ee4473",
+  "runStatus": "inconclusive",
+  "errors": [
+    "baseline:.: baseline_partial: baseline capture had enumeration or snapshot errors",
+    "supply-chain-check:.: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT"
+  ],
+  "target": ".",
+  "revision": "ea9d2b526ddf6e8f7a6039fcad1d59b8b8e5a8bc",
+  "diffHash": "910c37e7d37aaa758c34e30dfe6dd6b1da2fe2b6ab75527f25711c345e4d5671",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-12-10T21:17:19.350Z",
+  "timing": {
+    "startedAt": "2026-12-10T21:17:15.989Z",
+    "completedAt": "2026-12-10T21:17:19.350Z",
+    "durationMs": 3361
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 1,
+    "bySeverity": {
+      "high": 1
+    },
+    "byStatus": {
+      "blocked": 1
+    }
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "baseline_partial": 1,
+      "project_check_failed": 2
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_1424d6f7-50d5-404b-a196-f4982871a9cc-20261210T211719350Z-6456-1ea238ee4473.json"
+}

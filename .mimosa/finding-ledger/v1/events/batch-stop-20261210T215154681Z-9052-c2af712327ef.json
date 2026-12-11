@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261210T215154681Z-9052-c2af712327ef",
+  "runId": "20261210T215154681Z-9052-c2af712327ef",
+  "runStatus": "inconclusive",
+  "coverage": {
+    "status": "partial",
+    "reasons": [
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/truenain/app/PhotoEditorActivity.java",
+        "detail": "spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/truenain/app/PhotoEditorActivity.java",
+        "detail": "scanner_failed: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      }
+    ]
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": "ea9d2b526ddf6e8f7a6039fcad1d59b8b8e5a8bc",
+  "diffHash": "5efa0258d6495000cb618731de1c14298505feb096fdd7f58b7b84eb3ad79f50",
+  "rulesVersion": "unavailable",
+  "sessionHash": "5f49e17e6e2637a55192058a80dba2f2e6114db2b5eaccce1c58b0ba1acc3d28",
+  "reportRef": ".mimosa/reports/task-review-sess_1424d6f7-50d5-404b-a196-f4982871a9cc-20261210T215154681Z-9052-c2af712327ef.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [],
+  "recordedAt": "2026-12-10T21:51:56.920Z"
+}
