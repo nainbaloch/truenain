@@ -51,6 +51,7 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.SubMenu;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -358,6 +359,9 @@ public class MainActivity extends Activity {
     private boolean     fineRotateMode        = false; // v2.4.5: drag/arrow rotate mode (⟲ icon ON/OFF)
     private float       rotStartTouch         = 0f;    // drag start par finger ka angle
     private float       rotStartRot           = 0f;    // drag start par video ka total rotation
+    private float       rotDownX              = 0f;    // v2.7.6: tap-vs-drag detection (360 overlay)
+    private float       rotDownY              = 0f;
+    private boolean     rotDragging           = false;
     private FrameLayout rotateOverlayFrame    = null;  // Frame Mode ka drag overlay
     private FrameLayout rotateOverlayPlayer   = null;  // Player ka drag overlay
     private float       playerZoom = 1f;
@@ -3715,23 +3719,30 @@ public class MainActivity extends Activity {
             if (result == null) { ui.post(() -> Toast.makeText(this, "Screenshot failed", Toast.LENGTH_SHORT).show()); return; }
             getSaver().execute(() -> {
                 String msg;
-                // V2.0 P1-03: screenshot follows the same orientation policy as save.
-                Bitmap out = applyRotationToBitmap(result, getEffectivePictureRotation());
-                // Quality Pack: selected look / v2.5.12 Color Correction baked into the screenshot.
-                if (ColorGrade.customActive() || frameGradePreset > 0) {
-                    Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(out, 1f, true)
-                            : ColorGrade.grade(out, frameGradePreset);
-                    if (graded != out && graded != null) {
-                        if (out != result && !out.isRecycled()) out.recycle();
-                        out = graded;
+                Bitmap out = null;
+                // v2.7.6 FIX: poore body par guard — grade/rotate ka OOM pehle task
+                // ko chupchaap maar deta tha (bitmap leak + koi toast nahi).
+                try {
+                    // V2.0 P1-03: screenshot follows the same orientation policy as save.
+                    out = applyRotationToBitmap(result, getEffectivePictureRotation());
+                    // Quality Pack: selected look / v2.5.12 Color Correction baked into the screenshot.
+                    if (ColorGrade.customActive() || frameGradePreset > 0) {
+                        Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(out, 1f, true)
+                                : ColorGrade.grade(out, frameGradePreset);
+                        if (graded != out && graded != null) {
+                            if (out != result && !out.isRecycled()) out.recycle();
+                            out = graded;
+                        }
                     }
+                    writePng(out, index); msg = ColorGrade.customActive()
+                            ? "Saved screenshot (Color Correction) → Pictures/TRUE NAIN"
+                            : frameGradePreset > 0
+                            ? "Saved screenshot (Look: " + ColorGrade.name(frameGradePreset) + ") → Pictures/TRUE NAIN"
+                            : "Saved screenshot → Pictures/TRUE NAIN";
+                } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                    msg = "Screenshot failed: " + (e.getMessage() == null
+                            ? e.getClass().getSimpleName() : e.getMessage());
                 }
-                try { writePng(out, index); msg = ColorGrade.customActive()
-                        ? "Saved screenshot (Color Correction) → Pictures/TRUE NAIN"
-                        : frameGradePreset > 0
-                        ? "Saved screenshot (Look: " + ColorGrade.name(frameGradePreset) + ") → Pictures/TRUE NAIN"
-                        : "Saved screenshot → Pictures/TRUE NAIN"; }
-                catch (Exception e) { msg = "Screenshot failed: " + e.getMessage(); }
                 try {
                     if (out != result) out.recycle();
                     result.recycle();
@@ -4065,7 +4076,9 @@ public class MainActivity extends Activity {
         return o;
     }
 
-    /** Center ke gird finger ka angle = rotation dial (Windows-Photos-style, drag se). */
+    /** Center ke gird finger ka angle = rotation dial (Windows-Photos-style, drag se).
+     *  v2.7.6 FIX: TAP (bina drag) = controls toggle — pehle overlay saare taps kha
+     *  raha tha, auto-hide ke baad seekbar/menu hamesha ke liye gayab ho jaate the. */
     private View.OnTouchListener rotateOverlayTouch(TextView ang) {
         return (v, e) -> {
             float cx = v.getWidth() / 2f, cy = v.getHeight() / 2f;
@@ -4074,8 +4087,17 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     rotStartTouch = angle;
                     rotStartRot = currentRotationAngle();
+                    rotDownX = e.getX();
+                    rotDownY = e.getY();
+                    rotDragging = false;
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    if (!rotDragging) {
+                        float dx = e.getX() - rotDownX, dy = e.getY() - rotDownY;
+                        if (dx * dx + dy * dy > ViewConfiguration.get(this).getScaledTouchSlop()
+                                * ViewConfiguration.get(this).getScaledTouchSlop()) rotDragging = true;
+                    }
+                    if (!rotDragging) return true;
                     float delta = angle - rotStartTouch;
                     while (delta > 180f) delta -= 360f;
                     while (delta < -180f) delta += 360f;
@@ -4088,6 +4110,11 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
+                    if (!rotDragging) {
+                        if (mode == MODE_FRAME) setFrameControlsVisible(!frameControlsVisible);
+                        else setPlayerControlsVisible(!controlsVisible);
+                    }
+                    return true;
                 case MotionEvent.ACTION_CANCEL:
                     return true;
             }
@@ -4972,7 +4999,7 @@ public class MainActivity extends Activity {
         if (savingBitmap != null) { Toast.makeText(this, "Save in progress…", Toast.LENGTH_SHORT).show(); return; }
         savingBitmap = bmp;
         getSaver().execute(() -> {
-            String message;
+            String message = "Saved frame " + (idx + 1) + " → Pictures/TRUE NAIN";
             try {
                 // Apply ColorGrade (custom look or preset) — same as screenshot
                 Bitmap graded = bmp;
@@ -4986,16 +5013,20 @@ public class MainActivity extends Activity {
                 if (graded != bmp && !graded.isRecycled()) graded.recycle();
                 writePng(rotatedBmp, idx);
                 if (rotatedBmp != graded && !rotatedBmp.isRecycled()) rotatedBmp.recycle();
-                message = "Saved frame " + (idx + 1) + " → Pictures/TRUE NAIN";
-            } catch (IOException | RuntimeException e) {
-                message = "Save failed: " + e.getMessage();
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                // v2.7.6 FIX: OOM bhi pakro (filter ON = graded+rotated copy dono
+                // allocate hote hain) — warna savingBitmap stuck → save hamesha ke
+                // liye dead ("Save in progress…" loop).
+                message = "Save failed: " + (e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage());
+            } finally {
+                final String m = message;
+                ui.post(() -> {
+                    savingBitmap = null;        // GUARANTEED reset — kabhi stuck nahi
+                    releaseFrameBitmap(bmp);    // V2.0: cached bitmaps stay cached, others pool
+                    if (!isDestroyed()) Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
+                });
             }
-            final String m = message;
-            ui.post(() -> {
-                savingBitmap = null;
-                releaseFrameBitmap(bmp);    // V2.0: cached bitmaps stay cached, others pool
-                if (!isDestroyed()) Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
-            });
         });
     }
 
