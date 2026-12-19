@@ -351,6 +351,27 @@ final class FrameSource implements AutoCloseable {
         }
     }
 
+    /**
+     * FIX 4 (P0): frame-rate ki defensive read. Pehle har site par
+     * {@code containsKey(KEY_FRAME_RATE) ? getInteger(KEY_FRAME_RATE) : fallback} tha, magar
+     * containsKey sirf key ki mojoodagi batata hai — getInteger andar {@code (int) mMap.get(name)}
+     * hai (AOSP MediaFormat), to value Integer na ho (Float/Long) par ClassCastException.
+     * Ab getNumber() (API 29 = minSdk) se value Number ki tarah parhi jaati hai: key missing,
+     * non-numeric, NaN/Infinite ya <= 0 ho to {@code fallback}. Integer > 0 ke liye result
+     * pehle jaisa hi hai.
+     */
+    static double frameRateOr(MediaFormat vf, double fallback) {
+        double fps;
+        try {
+            Number v = vf == null ? null : vf.getNumber(MediaFormat.KEY_FRAME_RATE);
+            if (v == null) return fallback;
+            fps = v.doubleValue();
+        } catch (ClassCastException notNumeric) {
+            return fallback;
+        }
+        return (Double.isNaN(fps) || Double.isInfinite(fps) || fps <= 0.0) ? fallback : fps;
+    }
+
     /** Callback interface for when minimal metadata is ready for immediate preview. */
     interface OnFirstFrameReady {
         void onFirstFrameReady(FrameSource source);

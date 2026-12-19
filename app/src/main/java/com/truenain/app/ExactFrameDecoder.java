@@ -68,11 +68,11 @@ final class ExactFrameDecoder implements AutoCloseable {
     private byte[] yLine, uLine, vLine;
     private int[] pixelBuffer;
 
-    // V2.0.9: UV order detection (NV12=UV vs NV21=VU)
-    // Most Android decoders produce NV12 (UV order), but some produce NV21 (VU).
-    // Green frames at slow speeds = UV planes swapped (NV21/VU).
-    private boolean uvSwapped = false; // detected at first frame
-    private boolean uvOrderDetected = false;
+    // FIX 3 (P0): V2.0.9 ke `uvSwapped` / `uvOrderDetected` fields yahan sirf declared the,
+    // kabhi read/write nahi hue (dead). Detect karna bhi zaroori nahi — ImageReader ka
+    // YUV_420_888 contract (android.graphics.ImageFormat): "plane #0 is always Y, plane #1 is
+    // always U (Cb), and plane #2 is always V (Cr)", underlying planar/semi-planar layout se
+    // mustaqnil. yuv420ToBitmap() isi order par padhti hai — koi UV swap nahi hota.
 
     ExactFrameDecoder(Context context, Uri uri, int trackIndex, MediaFormat format,
                       long[] ptsUs, int width, int height) {
@@ -204,6 +204,13 @@ final class ExactFrameDecoder implements AutoCloseable {
         // rebuilding the whole MediaCodec pipeline for every backward step.
         if (codec != null && extractor != null && imageReader != null) {
             try {
+                // v2.7.8 P0-1: For small seeks (within ~10 frames), use fast path without full flush
+                int framesFromCurrent = Math.abs(targetIndex - decodedIndex);
+                if (framesFromCurrent <= 10 && targetIndex > decodedIndex) {
+                    // Forward small seek: just decode forward, no need to flush/reseek
+                    return;
+                }
+                
                 codec.flush();
                 extractor.seekTo(targetPts, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                 inputEos = false;

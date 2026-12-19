@@ -10,8 +10,8 @@ android {
         applicationId 'com.truenain.app'
         minSdk 29
         targetSdk 35
-        versionCode 2707
-        versionName '2.7.7'
+        versionCode 2802
+        versionName '2.8.2'
     }
 
     def signingPropsFile = rootProject.file('keystore.properties')
@@ -47,6 +47,15 @@ android {
             debuggable false
             if (hasReleaseSigning) signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Output APK naming
+            applicationVariants.all { variant ->
+                if (variant.buildType.name == 'release') {
+                    def fileName = "TRUE_NAIN-v${variant.versionName}.apk"
+                    variant.outputs.all { output ->
+                        output.outputFileName = fileName
+                    }
+                }
+            }
         }
         debug {
             debuggable true
