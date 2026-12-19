@@ -165,14 +165,10 @@ final class ExactTrimTranscoder {
             if (mime == null) throw new IOException("Video MIME unavailable");
             outputSurface = new OutputSurface();
             decoder = MediaCodec.createDecoderByType(mime);
-            try {
-                decoder.configure(vf, outputSurface.getSurface(), null, 0);
-            } catch (RuntimeException e) {
-                // Rare OEM rejection (e.g. the tone-map request key) — clean-format retry.
-                try { decoder.release(); } catch (RuntimeException ignored) {}
-                decoder = MediaCodec.createDecoderByType(mime);
-                decoder.configure(decFmtPlain, outputSurface.getSurface(), null, 0);
-            }
+            // FIX: Use clean format WITHOUT KEY_ROTATION so decoder outputs frames in their
+            // natural encoded orientation. The muxer orientation hint (line 98) handles
+            // rotation for playback — avoids double rotation (decoder + metadata).
+            decoder.configure(decFmtPlain, outputSurface.getSurface(), null, 0);
             decoder.start();
 
             boolean inputDone = false;

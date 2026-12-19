@@ -1,6 +1,7 @@
 package com.truenain.app;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.graphics.SurfaceTexture;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
@@ -12,6 +13,7 @@ import android.util.AttributeSet;
 import android.view.Surface;
 import android.widget.FrameLayout;
 
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -63,11 +65,25 @@ public final class GradedVideoView extends FrameLayout {
     private volatile boolean prepared;
     private volatile float liveZoom = 1f;
     /** v2.4.6 PHASE 2: live zoom for the GL bicubic sampling path. */
-    public void setLiveZoom(float z) { liveZoom = z; }
+    public void setLiveZoom(float z) {
+        liveZoom = z;
+        // v2.7.8 P0-1: Force frame update so rotation/zoom changes render with latest video frame
+        markForceFrameUpdate();
+    }
 
     private volatile float liveRotation = 0f;
     /** v2.5.5: live rotation for shader-based rotation (Media Player 360/rotate). */
-    public void setLiveRotation(float r) { liveRotation = r; }
+    public void setLiveRotation(float r) {
+        liveRotation = r;
+        // v2.7.8 P0-1: Force frame update so rotation changes render with latest video frame
+        markForceFrameUpdate();
+    }
+
+    /** v2.7.8 P0-1: Force texture update on next draw — called when rotation/zoom/uniforms change. */
+    private void markForceFrameUpdate() {
+        if (renderer != null) renderer.forceFrameUpdate = true;
+        if (glReady && !directMode) gl.requestRender();
+    }
     /** v2.4.6 PHASE 2 (audit fix 5): activity resume par GL restart — black/frozen na ho. */
     public void glResume() {
         try { gl.onResume(); } catch (RuntimeException ignored) {}
@@ -94,9 +110,42 @@ public final class GradedVideoView extends FrameLayout {
     private volatile boolean directReady;
     private boolean fallbackTried;
     private static final long GL_MAX_PIXELS = 2560L * 1440L;
+    /** v2.7.8 P0-1: File size threshold (4GB) for auto-fallback to DIRECT engine. */
+    private static final long LARGE_FILE_THRESHOLD = 4L * 1024 * 1024 * 1024; // 4GB
 
     /** GL pipeline 2K/4K par S9 par stuck/error deta hai — badi videos direct. */
     public void setDirectMode(boolean d) { directMode = d; }
+
+    /** v2.7.8 P0-1: Check if file is large and should use DIRECT engine. */
+    private boolean isLargeFile(Uri uri) {
+        try {
+            android.content.ContentResolver cr = getContext().getContentResolver();
+            android.database.Cursor cursor = cr.query(uri, new String[]{"_size", "_data"}, null, null, null);
+            if (cursor != null) {
+                try {
+                    if (cursor.moveToFirst()) {
+                        int sizeIdx = cursor.getColumnIndex("_size");
+                        if (sizeIdx >= 0) {
+                            long size = cursor.getLong(sizeIdx);
+                            if (size > LARGE_FILE_THRESHOLD) return true;
+                        }
+                        // Fallback: check _data path
+                        int dataIdx = cursor.getColumnIndex("_data");
+                        if (dataIdx >= 0) {
+                            String path = cursor.getString(dataIdx);
+                            if (path != null) {
+                                java.io.File f = new java.io.File(path);
+                                if (f.exists() && f.length() > LARGE_FILE_THRESHOLD) return true;
+                            }
+                        }
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
 
     public GradedVideoView(Context context) {
         super(context);
@@ -121,10 +170,15 @@ public final class GradedVideoView extends FrameLayout {
         private final FloatBuffer vb;
         private final FloatBuffer tb;
         private static final float[] VERT = {-1f, -1f, 0f, 1f, -1f, 0f, -1f, 1f, 0f, 1f, 1f, 0f};
-        private static final float[] TEX = {0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f};
+        // FIX (MP video khulte hi ulti): TEX ko V-flip NAHI karna — uTexMatrix
+        // (SurfaceTexture.getTransformMatrix, AOSP GLConsumer = mtxFlipV) khud flip lagati hai.
+        // Dono flip = ulti video. Coords ab standard: (0,0) bottom-left, (1,1) top-right.
+        private static final float[] TEX = {0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f};
         private volatile int videoW, videoH;
         private volatile int surfaceW, surfaceH;
         private volatile boolean frameDirty = true;
+        /** v2.7.8 P0-1: When rotation/zoom/uniforms change, force texture update on next draw. */
+        private volatile boolean forceFrameUpdate = false;
 
         Renderer(GradedVideoView host) {
             this.host = host;
@@ -175,7 +229,10 @@ public final class GradedVideoView extends FrameLayout {
                     + "void main(){\n"
                     + "  vec2 uv = vTextureCoord;\n"
                     + "  // Apply rotation around center\n"
-                    + "  float rad = radians(uRotation);\n"
+                    // FIX: sign negative. TEX standard hone ke baad radians(uRotation) video ko
+                    // LEFT ghuma raha tha, jabke Frame Mode aur pause/slow overlays
+                    // (View.setRotation / postRotate) positive angle par CLOCKWISE ghoomte hain.
+                    + "  float rad = radians(-uRotation);\n"
                     // v2.5.11 FIX: v2.5.5 se 's'/'c' float naam main() ke neeche wale
                     // 'vec3 c' se clash karte the — shader compile FAIL = MP play par
                     // crash (createProgram throw). Naam badal diye (sr/cr).
@@ -191,7 +248,9 @@ public final class GradedVideoView extends FrameLayout {
                     + "  vec3 n3 = texture2D(sTexture, uv + vec2(0.0, uTexel.y)).rgb;\n"
                     + "  vec3 n4 = texture2D(sTexture, uv - vec2(0.0, uTexel.y)).rgb;\n"
                     + "  vec3 blur = (n1 + n2 + n3 + n4) * 0.25;\n"
-                    + "  float effSharp = (uZoom > 1.5) ? max(uSharp, 0.30) : uSharp;\n"
+                    // ISSUE: Original preset (uSharp=0) was forced to sharpen at zoom>1.5.
+                    // Fix: only apply floor when preset actually has sharpening (uSharp > 0).
+                    + "  float effSharp = (uSharp > 0.0 && uZoom > 1.5) ? max(uSharp, 0.30) : uSharp;\n"
                     + "  c = c + (c - blur) * effSharp;\n"
                     // ── v2.5.13 EXTRA: magnification-driven sharpen, SIRF zoom par ──
                     // 1x par amt = 0 → filters bilkul v2.5.6 jaisa. Zoom par extra
@@ -259,9 +318,10 @@ public final class GradedVideoView extends FrameLayout {
             GLES20.glClearColor(0f, 0f, 0f, 1f);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
             if (texture == null) return;
-            if (frameDirty) {
+            if (frameDirty || forceFrameUpdate) {
                 try { texture.updateTexImage(); } catch (RuntimeException e) { return; }
                 frameDirty = false;
+                forceFrameUpdate = false;
             }
             texture.getTransformMatrix(st);
             // Letterbox: video aspect vs surface aspect — black bars VideoView jaisa.
@@ -358,6 +418,14 @@ GLES20.glUseProgram(program);
     }
 
     private void openPlayer(Uri uri) {
+        // v2.7.8 P0-1: Check for large files BEFORE starting GL pipeline — auto-fallback to DIRECT
+        if (!fallbackTried && isLargeFile(uri)) {
+            fallbackTried = true;
+            directMode = true;
+            maybeOpenDirect();
+            return;
+        }
+
         player = new MediaPlayer();
         player.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)

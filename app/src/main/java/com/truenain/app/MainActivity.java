@@ -284,6 +284,12 @@ public class MainActivity extends Activity {
     private float   frameFineRotation   = 0f;  // v2.4.4: free-angle rotation (tirchhi video seedha karne ke liye)
     private int     videoRotation       = 0;   // Video rotation metadata from source
     private boolean frameBuiltLandscape;
+    private final AtomicBoolean savingInProgress = new AtomicBoolean(false);
+    private final java.util.concurrent.ConcurrentLinkedQueue<SaveRequest> saveQueue =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.ExecutorService saveWorker = Executors.newSingleThreadExecutor(
+            r -> { Thread t = new Thread(r, "tn-save-worker"); t.setDaemon(true); return t; });
+
     private int     frameGradePreset;          // Quality Pack: SAVE par lagne wala look
     private final Runnable autoPlayRunnable = this::autoPlayTick;
 
@@ -372,80 +378,26 @@ public class MainActivity extends Activity {
     private boolean     abRepeatEnabled = false;
     private final ArrayList<Uri> videoLibrary = new ArrayList<>();
     private int preferredLibraryMode = MODE_PLAYER;
-    private int currentVideoIndex = -1;
 
-    /** Returns true if there's a next video in the library. */
+    /** Library screen ka order — showLibrary() isi se list banata hai (LibraryOrder.merge). */
+    private ArrayList<Uri> libraryOrder() {
+        return LibraryOrder.merge(videoLibrary, deviceVideos);
+    }
+
+    /** Returns true if there's a next video in the library order. */
     private boolean hasNext() {
-        return currentVideoIndex >= 0 && currentVideoIndex < videoLibrary.size() - 1;
+        return LibraryOrder.step(libraryOrder(), currentUri, +1) >= 0;
     }
 
-    /** Returns true if there's a previous video in the library. */
+    /** Returns true if there's a previous video in the library order. */
     private boolean hasPrevious() {
-        return currentVideoIndex > 0;
+        return LibraryOrder.step(libraryOrder(), currentUri, -1) >= 0;
     }
 
-    /** Ensure playlist is populated from deviceVideos or current video's folder.
-     * Called on every entry path before next/prev/auto-next. */
-    private void ensurePlaylistForCurrent() {
-        if (!videoLibrary.isEmpty() && currentVideoIndex >= 0
-                && currentVideoIndex < videoLibrary.size()
-                && videoLibrary.get(currentVideoIndex).equals(currentUri)) {
-            return; // already valid
-        }
-        // 1) Try deviceVideos (full scan)
-        if (!deviceVideos.isEmpty()) {
-            videoLibrary.clear();
-            videoLibrary.addAll(deviceVideos);
-            int idx = videoLibrary.indexOf(currentUri);
-            if (idx >= 0) { currentVideoIndex = idx; return; }
-        }
-        // 2) Fallback: build same-folder playlist via MediaStore parent folder
-        if (currentUri != null) {
-            try {
-                android.provider.MediaStore.Video.VideoColumns vc = null; // dummy for column names
-                String[] proj = new String[]{android.provider.MediaStore.Video.Media._ID,
-                        android.provider.MediaStore.Video.Media.DATA};
-                String sel = android.provider.MediaStore.Video.Media.DATA + " LIKE ?";
-                String folder = null;
-                try (android.database.Cursor c = getContentResolver().query(currentUri, proj, null, null, null)) {
-                    if (c != null && c.moveToFirst()) {
-                        int col = c.getColumnIndex(android.provider.MediaStore.Video.Media.DATA);
-                        if (col >= 0) {
-                            String path = c.getString(col);
-                            if (path != null) {
-                                int pos = path.lastIndexOf('/');
-                                if (pos > 0) folder = path.substring(0, pos) + "%";
-                            }
-                        }
-                    }
-                }
-                if (folder != null) {
-                    try (android.database.Cursor c = getContentResolver().query(
-                            android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                            new String[]{android.provider.MediaStore.Video.Media._ID},
-                            sel, new String[]{folder},
-                            android.provider.MediaStore.Video.Media.DATE_ADDED + " DESC")) {
-                        if (c != null) {
-                            videoLibrary.clear();
-                            while (c.moveToNext() && videoLibrary.size() < 5000) {
-                                videoLibrary.add(android.content.ContentUris.withAppendedId(
-                                        android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                                        c.getLong(0)));
-                            }
-                        }
-                    }
-                }
-            } catch (RuntimeException ignored) {}
-        }
-        // 3) Last resort: if still empty, add currentUri alone
-        if (videoLibrary.isEmpty() && currentUri != null) {
-            videoLibrary.add(currentUri);
-            currentVideoIndex = 0;
-        } else {
-            int idx = videoLibrary.indexOf(currentUri);
-            currentVideoIndex = idx >= 0 ? idx : 0;
-        }
-    }
+    // ISSUE A (2026-12-14): Next/Prev ab poori LIBRARY ke order mein (library screen jaisa),
+    // sirf saved playlist mein nahi — dekho stepVideo(). currentVideoIndex aur
+    // ensurePlaylistForCurrent() hata diye: wo sirf videoLibrary (saved list) ko index karte
+    // the, aur unka fallback saved library ko clear() kar ke device list se overwrite kar deta tha.
 
     /** Auto-play next video when current ends (toggleable in Player Menu).t video when current ends (toggleable in Player Menu). */
     private boolean autoNextEnabled = true;
@@ -993,11 +945,20 @@ public class MainActivity extends Activity {
         e.apply();
     }
 
+    /** Video library (MediaStore scan) ke liye chahiye wala storage permission. */
+    private String libraryPermission() {
+        return Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_VIDEO : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private boolean hasLibraryPermission() {
+        return checkSelfPermission(libraryPermission()) == PackageManager.PERMISSION_GRANTED;
+    }
+
     /** Query visible device videos without touching videos owned by other apps. */
     private void scanDeviceLibrary() {
         if (libraryScanRunning) return;
-        final String permission = Build.VERSION.SDK_INT >= 33
-                ? Manifest.permission.READ_MEDIA_VIDEO : Manifest.permission.READ_EXTERNAL_STORAGE;
+        final String permission = libraryPermission();
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{permission}, REQ_LIBRARY_PERMISSION);
             return;
@@ -1099,8 +1060,7 @@ public class MainActivity extends Activity {
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         LinearLayout items = new LinearLayout(this);
         items.setOrientation(LinearLayout.VERTICAL);
-        ArrayList<Uri> displayedLibrary = new ArrayList<>(videoLibrary);
-        for (Uri scanned : deviceVideos) if (!displayedLibrary.contains(scanned)) displayedLibrary.add(scanned);
+        ArrayList<Uri> displayedLibrary = libraryOrder();   // ISSUE A: Next/Prev isi order mein
         for (int i = 0; i < displayedLibrary.size(); i++) {
             final Uri uri = displayedLibrary.get(i);
             String label = queryDisplayName(uri);
@@ -1126,8 +1086,9 @@ public class MainActivity extends Activity {
             card.setOnClickListener(v -> {
                 libraryScrollY = scroll.getScrollY();
                 pendingMode = preferredLibraryMode;
-                if (!videoLibrary.contains(uri)) { videoLibrary.add(uri); persistLibrary(); }
-                currentVideoIndex = videoLibrary.indexOf(uri);
+                // ISSUE A: device video ko saved list mein append NAHI karna — warna screen ka
+                // order badal jata aur Next/Prev galat video par jata. Saved list mein sirf
+                // "+ ADD VIDEO" (picker) wali video jaati hai.
                 openVideo(uri, 0L, true);
             });
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
@@ -1526,7 +1487,6 @@ public class MainActivity extends Activity {
             catch (RuntimeException ignored) {}
             if (!videoLibrary.contains(uri)) videoLibrary.add(uri);
             persistLibrary();
-            currentVideoIndex = videoLibrary.indexOf(uri);
             openVideo(uri, 0L, true);
         } else {
             // Cancel/back from the picker must keep the currently open video and mode unchanged.
@@ -1541,32 +1501,32 @@ public class MainActivity extends Activity {
         openVideoPicker();
     }
 
-    private void previousVideo() {
-        ensurePlaylistForCurrent();
-        if (videoLibrary.isEmpty()) { Toast.makeText(this, "Koi aur video nahi", Toast.LENGTH_SHORT).show(); return; }
-        if (autoNextRunnable != null) { ui.removeCallbacks(autoNextRunnable); autoNextRunnable = null; }
-        if (!hasPrevious()) {
-            Toast.makeText(this, "First video", Toast.LENGTH_SHORT).show();
+    /** ISSUE A (2026-12-14): Next/Prev library screen ke order mein (poori library, saved +
+     *  device). Current ki position HAR dafa isi order mein dhundi jaati hai, to scan ya
+     *  library ke badalne par koi index stale nahi hota. dir = +1 Next, -1 Prev. */
+    private void stepVideo(int dir) {
+        ArrayList<Uri> order = libraryOrder();
+        if (!deviceScanDone && !libraryScanRunning) scanDeviceLibrary();   // poori library ke liye
+        int target = LibraryOrder.step(order, currentUri, dir);
+        if (target < 0) {
+            String msg = order.isEmpty() ? "Koi aur video nahi"
+                    : order.size() == 1 ? "Library mein sirf ye ek video hai"
+                    : !order.contains(currentUri) ? "Ye video library mein nahi hai"
+                    : dir > 0 ? "Last video" : "First video";
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
             return;
         }
-        currentVideoIndex--;
-        int targetMode = mode; // preserve current mode
-        pendingMode = targetMode;
-        openVideo(videoLibrary.get(currentVideoIndex), 0L, true);
+        if (autoNextRunnable != null) { ui.removeCallbacks(autoNextRunnable); autoNextRunnable = null; }
+        pendingMode = mode; // preserve current mode
+        openVideo(order.get(target), 0L, true);
+    }
+
+    private void previousVideo() {
+        stepVideo(-1);
     }
 
     private void nextVideo() {
-        ensurePlaylistForCurrent();
-        if (videoLibrary.isEmpty()) { Toast.makeText(this, "Koi aur video nahi", Toast.LENGTH_SHORT).show(); return; }
-        if (autoNextRunnable != null) { ui.removeCallbacks(autoNextRunnable); autoNextRunnable = null; }
-        if (!hasNext()) {
-            Toast.makeText(this, "Last video", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        currentVideoIndex++;
-        int targetMode = mode; // preserve current mode
-        pendingMode = targetMode;
-        openVideo(videoLibrary.get(currentVideoIndex), 0L, true);
+        stepVideo(+1);
     }
 
     private void togglePlayerOrientation() {
@@ -1659,9 +1619,9 @@ public class MainActivity extends Activity {
         }
         currentUri  = uri;
         currentName = queryDisplayName(uri);
-        int libIndex = videoLibrary.indexOf(uri);
-        if (libIndex >= 0) currentVideoIndex = libIndex;
-        ensurePlaylistForCurrent();
+        // ISSUE A: Next/Prev poori library ke order mein — is session ka device scan ek dafa
+        // chala jaaye. Permission pehle se ho to yahin; warna Next/Prev par poocha jayega.
+        if (!deviceScanDone && !libraryScanRunning && hasLibraryPermission()) scanDeviceLibrary();
         uiSource    = opened;
         requestedIndex = 0;
         displayedIndex = -1;
@@ -1671,6 +1631,10 @@ public class MainActivity extends Activity {
         pictureRotation = 0;
         frameFineRotation = 0f;
         playerFineRotation = 0f;
+        // v2.7.8 P0-1: Reset filter/look state when switching videos (Bug B fix)
+        frameGradePreset = 0;
+        GradedVideoView.setLookPreset(0);
+        ColorGrade.clearCustom();
         // Capture video rotation metadata from source
         videoRotation = uiSource.rotation;
         // V2.0: fresh cache generation per video — old entries and the dedicated
@@ -2135,8 +2099,9 @@ public class MainActivity extends Activity {
                                 && f.containsKey(android.media.MediaFormat.KEY_HEIGHT)
                                 ? f.getInteger(android.media.MediaFormat.KEY_WIDTH) + "x"
                                   + f.getInteger(android.media.MediaFormat.KEY_HEIGHT) : "?";
-                        String fps = f.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)
-                                ? f.getInteger(android.media.MediaFormat.KEY_FRAME_RATE) + "fps" : "?fps";
+                        // FIX 4 (P0): defensive read — getInteger non-Integer value par exception deta tha.
+                        double declaredFps = FrameSource.frameRateOr(f, 0.0);
+                        String fps = declaredFps > 0 ? Math.round(declaredFps) + "fps" : "?fps";
                         String profile = f.containsKey(android.media.MediaFormat.KEY_PROFILE)
                                 ? "profile " + f.getInteger(android.media.MediaFormat.KEY_PROFILE) : "";
                         return mime + " " + res + " " + fps + " " + profile;
@@ -2171,13 +2136,19 @@ public class MainActivity extends Activity {
                 if (!fromUser) return;
                 playerCurrent.setText(fmtClock(progress));
                 if (slowActive) { slowSeekTo(progress); }
-                else if (playerPrepared && mediaPlayer != null) mediaPlayer.seekTo((long) progress, MediaPlayer.SEEK_CLOSEST_SYNC);
+                else if (playerPrepared && mediaPlayer != null) {
+                    // v2.7.8 P0-1: Use SEEK_CLOSEST for fast scrubbing (not keyframe-limited SYNC)
+                    mediaPlayer.seekTo((long) progress, MediaPlayer.SEEK_CLOSEST);
+                }
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { userSeeking = true; ui.removeCallbacks(playerControlsAutoHide); }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 userSeeking = false;
                 if (slowActive) slowSeekTo(bar.getProgress());
-                else if (playerPrepared && mediaPlayer != null) mediaPlayer.seekTo((long) bar.getProgress(), MediaPlayer.SEEK_CLOSEST_SYNC);
+                else if (playerPrepared && mediaPlayer != null) {
+                    // v2.7.8 P0-1: On release, refine with SEEK_CLOSEST (not SYNC)
+                    mediaPlayer.seekTo((long) bar.getProgress(), MediaPlayer.SEEK_CLOSEST);
+                }
                 schedulePlayerControlsHide();
             }
         });
@@ -3143,7 +3114,10 @@ public class MainActivity extends Activity {
 
     private void schedulePlayerControlsHide() {
         ui.removeCallbacks(playerControlsAutoHide);
-        if (mode == MODE_PLAYER && videoView != null && playerPrepared && controlsVisible)
+        // ISSUE B (2026-12-14): auto-hide SIRF full-screen (immersive) mode mein.
+        // Normal mode mein controls hamesha visible rahen — user ka maqsad: seekbar +
+        // -10/-1/play/+1/+10 kabhi auto-hide na hon jab full-screen na ho.
+        if (fullscreen && mode == MODE_PLAYER && videoView != null && playerPrepared && controlsVisible)
             ui.postDelayed(playerControlsAutoHide, 3_000L);   // v2.7.0: 3s auto-hide
     }
 
@@ -4175,7 +4149,13 @@ public class MainActivity extends Activity {
                 if (fromUser && uiSource != null && !frameLocked) { goTo(progress); resetFrameControlsTimer(); }
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { ui.removeCallbacks(frameControlsAutoHide); }
-            @Override public void onStopTrackingTouch(SeekBar bar) { scheduleFrameControlsHide(); }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                // v2.7.8 P0-1: Ensure decode pipeline catches up after fast scrub
+                if (!frameLocked && uiSource != null && displayedIndex != requestedIndex) {
+                    requestFrame(requestedIndex);
+                }
+                scheduleFrameControlsHide();
+            }
         });
         box.addView(frameSeek);
 
@@ -4987,6 +4967,16 @@ public class MainActivity extends Activity {
         return rotated != null ? rotated : source;
     }
 
+    // ISSUE C (2026-12-14): Save tap queue — rapid taps na drop hon.
+    // Har tap ek SaveRequest queue karta hai, single background worker sequentially
+    // process karta hai. currentBitmap (already displayed frame) use hota hai,
+    // dobara decode NAHI. PNG encode background thread par.
+    private static final class SaveRequest {
+        final Bitmap bitmap;
+        final int index;
+        SaveRequest(Bitmap bmp, int idx) { bitmap = bmp; index = idx; }
+    }
+
     // ─────────────────────────────────── save (original frame only)
 
     private void saveCurrentFrame() {
@@ -4996,38 +4986,47 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Open a video first", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (savingBitmap != null) { Toast.makeText(this, "Save in progress…", Toast.LENGTH_SHORT).show(); return; }
-        savingBitmap = bmp;
-        getSaver().execute(() -> {
-            String message = "Saved frame " + (idx + 1) + " → Pictures/TRUE NAIN";
+        // Queue the save request; worker thread will process sequentially.
+        saveQueue.offer(new SaveRequest(bmp, idx));
+        if (savingInProgress.compareAndSet(false, true)) {
+            saveWorker.execute(this::processSaveQueue);
+        }
+    }
+
+    private void processSaveQueue() {
+        SaveRequest req;
+        while ((req = saveQueue.poll()) != null) {
+            savingBitmap = req.bitmap;   // mark current for releaseFrameBitmap guard
+            String message;
             try {
                 // Apply ColorGrade (custom look or preset) — same as screenshot
-                Bitmap graded = bmp;
+                Bitmap graded = req.bitmap;
                 if (ColorGrade.customActive() || frameGradePreset > 0) {
-                    graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(bmp, 1f, true)
-                            : ColorGrade.grade(bmp, frameGradePreset, 1f, true);
+                    graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(req.bitmap, 1f, true)
+                            : ColorGrade.grade(req.bitmap, frameGradePreset, 1f, true);
                 }
                 // Apply picture rotation to the saved bitmap so saved orientation
                 // matches the preview (videoRotation + pictureRotation).
                 Bitmap rotatedBmp = applyRotationToBitmap(graded, getEffectivePictureRotation());
-                if (graded != bmp && !graded.isRecycled()) graded.recycle();
-                writePng(rotatedBmp, idx);
+                if (graded != req.bitmap && !graded.isRecycled()) graded.recycle();
+                writePng(rotatedBmp, req.index);
                 if (rotatedBmp != graded && !rotatedBmp.isRecycled()) rotatedBmp.recycle();
+                message = "Saved frame " + (req.index + 1) + " → Pictures/TRUE NAIN";
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                // v2.7.6 FIX: OOM bhi pakro (filter ON = graded+rotated copy dono
-                // allocate hote hain) — warna savingBitmap stuck → save hamesha ke
-                // liye dead ("Save in progress…" loop).
                 message = "Save failed: " + (e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage());
-            } finally {
-                final String m = message;
-                ui.post(() -> {
-                    savingBitmap = null;        // GUARANTEED reset — kabhi stuck nahi
-                    releaseFrameBitmap(bmp);    // V2.0: cached bitmaps stay cached, others pool
-                    if (!isDestroyed()) Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
-                });
             }
-        });
+            final String m = message;
+            ui.post(() -> {
+                if (!isDestroyed()) Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
+            });
+            savingBitmap = null;  // done with this frame
+        }
+        savingInProgress.set(false);
+        // Re-check queue in case new requests arrived while processing
+        if (!saveQueue.isEmpty() && savingInProgress.compareAndSet(false, true)) {
+            saveWorker.execute(this::processSaveQueue);
+        }
     }
 
     private void writePng(Bitmap bmp, int index) throws IOException {
