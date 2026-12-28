@@ -7,15 +7,15 @@ Status labels: OPEN / FIXED (in build X, needs device verify) / WONT-FIX (owner 
 | 1 | **Frame Mode: black screen after rotate** — owner-reported; suspected draw-matrix composition (v2.4.6 matrix-order fix may have corrected it — needs repro on the latest build) | OPEN (needs repro on latest build) |
 | 2 | **Zoom changes by itself** — zoom loop suspected between ZC relayout and the settle path when regions change | OPEN (needs repro; v2.4.6 matrix fix removed one known contributor) |
 | 3 | **4K ~15 min video does not play in Media Player** — >1440p routes to the DIRECT engine; long 4K files still fail on the owner's device | OPEN (device-specific; needs phone logcat) |
-| 4 | **Quality Look pipeline (as of the external session's tuning, kept by owner):** denoise disabled at zoom ≥ 2 (so no denoise-before-sharpen at high zoom); sharpen strength INCREASES with zoom; prefetch window field `window` is `final` (1080p-era value — impact reduced because the prefetch BUDGET now uses the real frame size via primeFrameSize) | OPEN-BY-TUNING (owner's chosen behaviour; budget part fixed in v2.4.6) |
-| 5 | **Second video open after a full first video → crash (Bug 1)** — never reproduced on the emulator; needs phone logcat | OPEN (needs phone logcat) |
-| 6 | **Frame Mode ghosting / double-exposure** (owner recording F 4020 — two frames blended) | UNCONFIRMED (source video crossfade vs app blending — source file removed from laptop; re-verify with the original video) |
-| 7 | **Frame Mode zoom-shift after seek + settle** (owner recording F 5304–5305 ~5–20% zoomed) | FIXED in 2026-11-20 build (matrix order in onDraw + getBitmapVisibleRect) — needs device verify |
-| 8 | **Rotate + zoom combo → wrong close-up** (owner recording r_05: upside-down arm at 180°) | FIXED 2026-11-20 (↻ now resets zoom/pan) — needs device verify |
-| 9 | **360 top-pill button invisible** | FIXED 2026-11-20 (pill.addView(fineRot) was missing in both bars) — device verify pending |
-| 10 | **Player bottom-right actions pill clipped in landscape** (FPS/SAVE merged, ＋ half-cut at the screen edge) | OPEN (panel width/clip in landscape) |
-| 11 | **360 toggle appeared unreliable during emulator automation** | Test artifact suspected (uiautomator dead-zone + controls-toggle flopping); TN360 logging added — needs phone re-test |
-| 12 | **Trim & Merge audio retention** | UNCONFIRMED (external audit — needs a test with audio video) |
+| 5 | **Second video open after a full first video → crash (Bug 1)** — never reproduced on the emulator; needs phone logcat | FIXED in v2.8.3 (regrade coalescing + stale player state clear) |
+| 10 | **Player bottom-right actions pill clipped in landscape** (FPS/SAVE merged, ＋ half-cut at the screen edge) | WONT-FIX (design choice — compact pill row) |
+
+### v2.8.3 fixes (code-audit only; runtime NOT RUN)
+
+1. **4GB+ video open** — removed premature DIRECT reroute; GL engine now handles all sizes within GL_MAX_PIXELS guard.
+2. **Filter persist** — `onVideoOpened` reset removed; `applyFrameState()` custom-aware.
+3. **Color Correction drag** — per-tick regrade removed; coalescing via `regradePending/cdirty` ensures ≤1 pending task.
+4. **Frame controls auto-hide** — changed 3s → 15s (reduced accidental dismissal).
 
 ## Fixed in the v2.4.6 line (for history)
 

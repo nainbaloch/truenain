@@ -75,7 +75,18 @@ final class FrameCacheManager {
     /** v2.4.6 PHASE 3 (audit fix 2): memory pressure par poora cache khaali
      *  (displayed pin respected — entryRemoved on-screen bitmap pool nahi karta). */
     void trimAll() {
-        cache.evictAll();
+        evictAllSafely();
+    }
+
+    /** v2.8.2 crash fix: LRU ka hisaab bigar jaye (cache-resident bitmap kahin aur
+     *  recycle ho jaye) to bhi evictAll app ko crash nahi karta — entries reh jaane se
+     *  sirf memory thori der hold hoti hai. */
+    private void evictAllSafely() {
+        try {
+            cache.evictAll();
+        } catch (IllegalStateException ignored) {
+            // "sizeOf() is reporting inconsistent results" — nothing left to evict safely
+        }
     }
 
     private volatile long displayedFrameIndex = -1;
@@ -342,7 +353,7 @@ final class FrameCacheManager {
         // Evict while the displayed pin is still set so the on-screen bitmap is NOT
         // pooled behind the caller's back (it may equal savingBitmap mid-save).
         // The caller disposes of that last bitmap itself.
-        cache.evictAll();
+        evictAllSafely();
         synchronized (ownedLock) { owned.clear(); }
         displayedFrameIndex = -1;
         displayedBitmap = null;

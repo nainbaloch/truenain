@@ -110,42 +110,12 @@ public final class GradedVideoView extends FrameLayout {
     private volatile boolean directReady;
     private boolean fallbackTried;
     private static final long GL_MAX_PIXELS = 2560L * 1440L;
-    /** v2.7.8 P0-1: File size threshold (4GB) for auto-fallback to DIRECT engine. */
-    private static final long LARGE_FILE_THRESHOLD = 4L * 1024 * 1024 * 1024; // 4GB
 
     /** GL pipeline 2K/4K par S9 par stuck/error deta hai — badi videos direct. */
     public void setDirectMode(boolean d) { directMode = d; }
-
-    /** v2.7.8 P0-1: Check if file is large and should use DIRECT engine. */
-    private boolean isLargeFile(Uri uri) {
-        try {
-            android.content.ContentResolver cr = getContext().getContentResolver();
-            android.database.Cursor cursor = cr.query(uri, new String[]{"_size", "_data"}, null, null, null);
-            if (cursor != null) {
-                try {
-                    if (cursor.moveToFirst()) {
-                        int sizeIdx = cursor.getColumnIndex("_size");
-                        if (sizeIdx >= 0) {
-                            long size = cursor.getLong(sizeIdx);
-                            if (size > LARGE_FILE_THRESHOLD) return true;
-                        }
-                        // Fallback: check _data path
-                        int dataIdx = cursor.getColumnIndex("_data");
-                        if (dataIdx >= 0) {
-                            String path = cursor.getString(dataIdx);
-                            if (path != null) {
-                                java.io.File f = new java.io.File(path);
-                                if (f.exists() && f.length() > LARGE_FILE_THRESHOLD) return true;
-                            }
-                        }
-                    }
-                } finally {
-                    cursor.close();
-                }
-            }
-        } catch (Exception ignored) {}
-        return false;
-    }
+    /** v2.8.3 FIX 2: live directMode state (GL→DIRECT fallback ke baad bhi sahi) —
+     *  MainActivity is se DIRECT playback par filter popup disable karta hai. */
+    public boolean isDirectMode() { return directMode; }
 
     public GradedVideoView(Context context) {
         super(context);
@@ -418,14 +388,12 @@ GLES20.glUseProgram(program);
     }
 
     private void openPlayer(Uri uri) {
-        // v2.7.8 P0-1: Check for large files BEFORE starting GL pipeline — auto-fallback to DIRECT
-        if (!fallbackTried && isLargeFile(uri)) {
-            fallbackTried = true;
-            directMode = true;
-            maybeOpenDirect();
-            return;
-        }
-
+        // v2.8.3 FIX 1: file-size reroute HATA gaya. File size GL engine ki memory
+        // par asar nahi dalta (decoder sirf decoded frames SurfaceTexture ko deta
+        // hai); purana reroute DIRECT par bhejta tha jahan SurfaceView banta hi
+        // nahi tha (directReady=false) → 4GB+ videos khulti hi nahi thin.
+        // ≤1440p har size GL par = video khulti hai + filters live. 4K wala
+        // GL_MAX_PIXELS guard onPrepared mein pehle jaisa rahega.
         player = new MediaPlayer();
         player.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -482,6 +450,11 @@ GLES20.glUseProgram(program);
         }
         prepared = false;
         directMode = true;
+        // v2.8.3 FIX 1: GL player UPAR release ho chuka hai — MainActivity ka
+        // playerPrepared/mediaPlayer stale reference na rahe (released instance
+        // par getVideoWidth/seekTo = IllegalStateException crash). Callback hi
+        // primary fix hai; MainActivity ke try/catch sirf safety net.
+        if (fallbackListener != null) fallbackListener.onFallbackToDirect();
         gl.setVisibility(GONE);
         try { gl.onPause(); } catch (RuntimeException ignored) {}
         ensureDirectSurface();
@@ -490,6 +463,11 @@ GLES20.glUseProgram(program);
 
     private void ensureDirectSurface() {
         if (directSurface != null) return;
+        // v2.8.3 FIX 1: DIRECT chal raha hai to GL view chhupao (fallback path jaisa).
+        // From-start DIRECT (4K) mein GL surface zinda rehta tha: resume par
+        // onSurfaceCreated → reattachPlayerSurface() DIRECT player ka video GL
+        // texture par le jata aur SurfaceView black ho jata.
+        gl.setVisibility(GONE);
         directSurface = new android.view.SurfaceView(getContext());
         directSurface.setZOrderOnTop(false);
         directSurface.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
@@ -504,6 +482,11 @@ GLES20.glUseProgram(program);
     }
 
     private void maybeOpenDirect() {
+        // v2.8.3 FIX 1: DIRECT-from-start (4K / setDirectMode(true)) par SurfaceView
+        // abhi tak bana nahi hota tha — directReady false rehta aur video khulti hi
+        // nahi thi. ensureDirectSurface() idempotent hai (existing surface par
+        // no-op) aur sab callers main thread par hain.
+        ensureDirectSurface();
         if (directMode && directReady && pendingUri != null && player == null) openDirectPlayer(pendingUri);
     }
 
@@ -544,6 +527,10 @@ GLES20.glUseProgram(program);
     public void setOnPreparedListener(OnPreparedListener l) { preparedListener = l; }
     public void setOnCompletionListener(OnCompletionListener l) { completionListener = l; }
     public void setOnErrorListener(OnErrorListener l) { errorListener = l; }
+    /** v2.8.3 FIX 1: GL → DIRECT fallback par MainActivity stale player state clear kare. */
+    public interface OnFallbackListener { void onFallbackToDirect(); }
+    private OnFallbackListener fallbackListener;
+    public void setOnFallbackListener(OnFallbackListener l) { fallbackListener = l; }
 
     public void start() { if (player != null) { try { player.start(); } catch (RuntimeException ignored) {} } }
     public void pause() { if (player != null) { try { player.pause(); } catch (RuntimeException ignored) {} } }

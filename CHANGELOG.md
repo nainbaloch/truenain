@@ -6,6 +6,33 @@ APK files are attached to **Git/GitHub Releases only** — never committed to th
 
 ---
 
+## v2.8.3 (2803) — 2026-12-28 — FIX 1+2+3: 4GB open, filter persistence, drag backlog
+**CODE REVIEWED** — ✅ YES (owner verified each fix location)
+**BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)
+**DEVICE VERIFIED** — ❌ NO (runtime tests NOT RUN — emulator unavailable; see FIX_V283_VERIFY/FINAL_REPORT.md for status)
+
+### FIX 1 - 4GB+ video open regression
+- `isLargeFile()` + file-size reroute removed — 4GB+ videos now open in GL engine
+- `ensureDirectSurface()` added `gl.setVisibility(GONE)` for DIRECT-from-start 4K
+- `fallbackListener.onFallbackToDirect()` clears stale `playerPrepared`/`mediaPlayer`
+- Guards: transform calc, scrub seek, replay-from-end, GL→DIRECT fallback
+- **Known Issues #3: 4K ~15min still device-specific** — needs phone logcat
+
+### FIX 2 - Filter persistence across videos
+- `onVideoOpened` filter reset removed — look/custom survive video switch
+- `applyFrameState()` now checks `ColorGrade.customActive()` (was `frameGradePreset>0` only)
+- `confirmResetSettings()` calls `regradeFrameForCorrection()` after clear
+- `showLookPopup()` shows DIRECT hint toast (no popup) for hardware decode
+- **Runtime check needed:** Next/Prev barkarar — test #5 pending
+
+### FIX 3 - Color Correction drag backlog
+- Per-tick `regradeFrameForCorrection()` removed — drag causes decoder backlog
+- `onStopTrackingTouch()` re-grade only (sheet-panel pattern)
+- Coalescing: `regradePending/cdirty` AtomicBoolean ensure ≤1 pending task
+- **Runtime check needed:** slider drag frames stuck nahi — test #10 pending
+
+---
+
 ## v2.7.3 (2703) — 2026-12-10 — UI/UX RESTYLE-ONLY: naya look, PURANI JAGAH
 **CODE REVIEWED** — ✅ YES (owner verified design spec)
 **BUILD VERIFIED** — ✅ YES (assembleRelease: R8 + shrinkResources + lintVitalRelease)

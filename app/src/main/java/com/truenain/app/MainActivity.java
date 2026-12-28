@@ -1290,18 +1290,23 @@ public class MainActivity extends Activity {
         if (videoView == null) return;
         float base = 1f;
         if (playerPrepared && mediaPlayer != null && videoView.getWidth() > 0 && videoView.getHeight() > 0) {
-            int vw = Math.max(1, mediaPlayer.getVideoWidth());
-            int vh = Math.max(1, mediaPlayer.getVideoHeight());
-            boolean swap = playerContentRotation == 90 || playerContentRotation == 270;
-            if (swap) { int t = vw; vw = vh; vh = t; }
-            float videoAspect = vw / (float) vh;
-            float viewAspect = videoView.getWidth() / (float) Math.max(1, videoView.getHeight());
-            if (playerDisplayMode == ZoomableImageView.MODE_FILL) {
-                base = videoAspect > viewAspect ? videoAspect / viewAspect : viewAspect / videoAspect;
-            } else if (playerDisplayMode == ZoomableImageView.MODE_ONE_TO_ONE) {
-                float fitW = videoAspect > viewAspect ? videoView.getWidth() : videoView.getHeight() * videoAspect;
-                base = vw / Math.max(1f, fitW);
-            }
+            // v2.8.3 FIX 1 safety net: fallback callback playerPrepared/mediaPlayer
+            // clear karta hai (primary fix); ye catch release-prepare ke beech kisi
+            // bhi state query ko crash hone se bachata hai.
+            try {
+                int vw = Math.max(1, mediaPlayer.getVideoWidth());
+                int vh = Math.max(1, mediaPlayer.getVideoHeight());
+                boolean swap = playerContentRotation == 90 || playerContentRotation == 270;
+                if (swap) { int t = vw; vw = vh; vh = t; }
+                float videoAspect = vw / (float) vh;
+                float viewAspect = videoView.getWidth() / (float) Math.max(1, videoView.getHeight());
+                if (playerDisplayMode == ZoomableImageView.MODE_FILL) {
+                    base = videoAspect > viewAspect ? videoAspect / viewAspect : viewAspect / videoAspect;
+                } else if (playerDisplayMode == ZoomableImageView.MODE_ONE_TO_ONE) {
+                    float fitW = videoAspect > viewAspect ? videoView.getWidth() : videoView.getHeight() * videoAspect;
+                    base = vw / Math.max(1f, fitW);
+                }
+            } catch (IllegalStateException e) { /* released/errored player — transform skip */ }
         }
         // v2.6.8 — NEW ZOOM ENGINE (v2.6.0 rewrite ported): ZoomController ab
         // zoom + pan + rotation + clamp ka AKELA maalik hai. Purana alag clamp
@@ -1631,17 +1636,18 @@ public class MainActivity extends Activity {
         pictureRotation = 0;
         frameFineRotation = 0f;
         playerFineRotation = 0f;
-        // v2.7.8 P0-1: Reset filter/look state when switching videos (Bug B fix)
-        frameGradePreset = 0;
-        GradedVideoView.setLookPreset(0);
-        ColorGrade.clearCustom();
+        // v2.8.3 FIX 2: filter/look state videos ke darmiyan BARKARAR — v2.7.8 P0-1
+        // ka yahan reset hata diya gaya (Test #5: Next/Prev par popup + video match).
         // Capture video rotation metadata from source
         videoRotation = uiSource.rotation;
         // V2.0: fresh cache generation per video — old entries and the dedicated
         // prefetch decoder are freed; the last displayed bitmap stays alive.
         Bitmap old = currentBitmap;
         currentBitmap = null;
-        if (shownBitmap != null && !shownBitmap.isRecycled()) shownBitmap.recycle();
+        // v2.8.2 crash fix: shownBitmap cache-owned ORIGINAL ke barabar ho to recycle
+        // nahi — neeche close() par LRU ka hisaab bigar jata tha aur app crash hoti thi.
+        // Wo bitmap close() ke baad neeche pool mein jata hai.
+        if (shownBitmap != null && shownBitmap != old && !shownBitmap.isRecycled()) shownBitmap.recycle();
         shownBitmap = null;
         if (frameCache != null) frameCache.close();
         frameCache = new FrameCacheManager(getApplicationContext());
@@ -1874,7 +1880,9 @@ public class MainActivity extends Activity {
                     // Preview seek throttled 120ms (keyframe snap — no decoder storm);
                     // final exact seek runs once on ACTION_UP.
                     long now = android.os.SystemClock.uptimeMillis();
-                    if (now - lastScrubSeekMs[0] >= 120L) {
+                    // v2.8.3 FIX 1: fallback window mein mediaPlayer null hota hai —
+                    // seek ACTION_UP par pendingScrubTarget se lag jayega.
+                    if (now - lastScrubSeekMs[0] >= 120L && mediaPlayer != null) {
                         lastScrubSeekMs[0] = now;
                         pendingScrubTarget[0] = -1L;
                         mediaPlayer.seekTo(target, MediaPlayer.SEEK_CLOSEST_SYNC);
@@ -1987,6 +1995,13 @@ public class MainActivity extends Activity {
         modeContainer.addView(p, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // v2.8.3 FIX 1: GL → DIRECT fallback par GradedVideoView player RELEASE
+        // karta hai — stale playerPrepared/mediaPlayer yahan clear karo, warna
+        // released instance par getVideoWidth/seekTo = IllegalStateException.
+        videoView.setOnFallbackListener(() -> {
+            playerPrepared = false;
+            mediaPlayer = null;
+        });
         videoView.setOnPreparedListener(mp -> {
             mediaPlayer = mp;
             playerPrepared = true;
@@ -2814,6 +2829,11 @@ public class MainActivity extends Activity {
                     GradedVideoView.setLookPreset(0);
                     ColorGrade.clearCustom();   // v2.5.12: correction bhi reset
                     if (videoView != null) videoView.requestLookRedraw();
+                    // v2.8.3 FIX 2: custom clear ke baad Frame Mode ka displayed frame
+                    // turant re-grade — warna graded bitmap screen par ruk jata tha
+                    // (Test #8: reset par screen foran original). Method khud
+                    // MODE_FRAME guard karta hai — Player Mode mein no-op.
+                    regradeFrameForCorrection();
                     speedIndex = 5;   // 1.00x (v2.7.0 index 5)
                     if (speedPillBtn != null) speedPillBtn.setText(formatSpeed(PLAYBACK_SPEEDS[speedIndex]));
                     applyPlayerSpeed();
@@ -2845,6 +2865,16 @@ public class MainActivity extends Activity {
     /** Quality Look picker — 🎨 pill: look LIVE chalti video par lag jata hai.
      *  Frame Mode (liveFrameRegrade=true): displayed frame turant re-grade hota hai. */
     private void showLookPopup(View anchor, boolean liveFrameRegrade) {
+        // v2.8.3 FIX 2: DIRECT playback (2K/4K — hardware decode) par GL look
+        // pipeline nahi hoti, filters SurfaceView par apply nahi ho sakte.
+        // Popup kholne ki bajaye hint dikha do (Test #9). Frame Mode par asar
+        // nahi — wahan grading background decode par hoti hai (DIRECT se unrelated).
+        if (mode == MODE_PLAYER && videoView != null && videoView.isDirectMode()) {
+            Toast.makeText(this,
+                    "Quality Look 4K/DIRECT playback par available nahi (hardware decode)",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         PopupMenu popup = new PopupMenu(this, anchor);
         // v2.5.12 (user order): 15 creative presets menu se HATA diye — sirf 6
         // classic looks + naya Color Correction (sliders). "na kam na ziyada".
@@ -2903,24 +2933,55 @@ public class MainActivity extends Activity {
     }
 
     /** v2.5.12: Frame Mode ka displayed frame Color Correction ke mutabiq re-grade
-     *  (showLookPopup ke regrade block jaisa hi alias-safe pattern). */
+     *  (showLookPopup ke regrade block jaisa hi alias-safe pattern).
+     *  v2.8.3 FIX 3 (Correction 4): coalescing — task pehle se pending/running ho to
+     *  sirf regradeDirty set hota hai; completion par dirty ho to EK coalesced retry
+     *  (har retry ke liye naya EXTERNAL dirty zaroori — self-loop nahi). Backlog
+     *  kabhi nahi banta: queue mein hamesha max 1 re-grade task. Dono flags
+     *  executor thread ke bahar (UI) se bhi set hote hain → AtomicBoolean. */
+    private final AtomicBoolean regradePending = new AtomicBoolean(false);
+    private final AtomicBoolean regradeDirty   = new AtomicBoolean(false);
+
     private void regradeFrameForCorrection() {
         if (mode != MODE_FRAME || currentBitmap == null || currentBitmap.isRecycled() || viewer == null) return;
+        // Pending/running task? Sirf dirty mark — chalta hua task khud retry karega.
+        if (!regradePending.compareAndSet(false, true)) {
+            regradeDirty.set(true);
+            return;
+        }
+        executeRegradeTask();
+    }
+
+    /** FIX 3: ek re-grade task (initial ya coalesced retry). `orig` submit ke waqt
+     *  capture hota hai — retry hamesha LATEST currentBitmap par grades karta hai. */
+    private void executeRegradeTask() {
         final Bitmap orig = currentBitmap;
         getDecoder().execute(() -> {
-            Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(orig, 1f, true)
-                                    : (frameGradePreset > 0) ? ColorGrade.grade(orig, frameGradePreset, 1f, true) : null;
-            ui.post(() -> {
-                if (isDestroyed() || viewer == null) return;
-                Bitmap newShown = (graded != null && !graded.isRecycled()) ? graded : null;
-                Bitmap display = (newShown != null) ? newShown : orig;
-                Bitmap oldShown = shownBitmap;
-                shownBitmap = newShown;
-                viewer.setFrame(display, true);
-                if (oldShown != null && oldShown != display && oldShown != orig
-                        && oldShown != currentBitmap && !oldShown.isRecycled())
-                    oldShown.recycle();
-            });
+            try {
+                // v2.8.3 FIX 2: background thread chalne tak currentBitmap recycle ho
+                // sakta hai (navigation / next video) — grade() recycled par safe nahi.
+                if (orig.isRecycled()) return;
+                Bitmap graded = ColorGrade.customActive() ? ColorGrade.gradeCustom(orig, 1f, true)
+                                        : (frameGradePreset > 0) ? ColorGrade.grade(orig, frameGradePreset, 1f, true) : null;
+                ui.post(() -> {
+                    if (isDestroyed() || viewer == null) return;
+                    Bitmap newShown = (graded != null && !graded.isRecycled()) ? graded : null;
+                    Bitmap display = (newShown != null) ? newShown : orig;
+                    Bitmap oldShown = shownBitmap;
+                    shownBitmap = newShown;
+                    viewer.setFrame(display, true);
+                    if (oldShown != null && oldShown != display && oldShown != orig
+                            && oldShown != currentBitmap && !oldShown.isRecycled())
+                        oldShown.recycle();
+                });
+            } finally {
+                // Completion: dirty consume-once. set(false) PEHLE — taake is window
+                // mein aya naya request task path le (dirty-loss race band).
+                regradePending.set(false);
+                if (regradeDirty.getAndSet(false)) {
+                    regradeFrameForCorrection();   // EK coalesced retry (guards + CAS re-entry)
+                }
+            }
         });
     }
 
@@ -2976,13 +3037,18 @@ public class MainActivity extends Activity {
                     if (idx == 1 || idx == 2) st[idx] = p / 100f;
                     else st[idx] = (p - 100) / 100f;
                     heads[idx].setText(labels[idx] + ": " + fmtCorrection(idx, st[idx]));
-                    // LIVE: turant apply — MP par GL shader, Frame par background re-grade.
+                    // v2.8.3 FIX 3: drag ke doran sirf values + GL redraw (MP LIVE).
+                    // Har tick par full re-grade storm ban jata tha (10-15s tez drag =
+                    // decoder backlog). Frame Mode mein drag ke doran still frame update
+                    // na hona by-design — full re-grade chhorne par (onStopTrackingTouch).
                     ColorGrade.setCustom(st[0], st[1], st[2], st[3], st[4], st[5]);
                     if (videoView != null) videoView.requestCorrectionRedraw();
-                    if (mode == MODE_FRAME) regradeFrameForCorrection();
                 }
                 @Override public void onStartTrackingTouch(SeekBar b) { }
-                @Override public void onStopTrackingTouch(SeekBar b) { }
+                @Override public void onStopTrackingTouch(SeekBar b) {
+                    // v2.8.3 FIX 3: sheet-panel pattern — Frame re-grade sirf chhorne par.
+                    if (mode == MODE_FRAME) regradeFrameForCorrection();
+                }
             });
             box.addView(bar);
         }
@@ -3132,7 +3198,9 @@ public class MainActivity extends Activity {
         } else if (videoView.isPlaying()) {
             videoView.pause();
         } else {
-            if (videoView.getCurrentPosition() >= videoView.getDuration() - 50)
+            // v2.8.3 FIX 1: fallback window mein mediaPlayer null — guard zaroori.
+            if (mediaPlayer != null
+                    && videoView.getCurrentPosition() >= videoView.getDuration() - 50)
                 mediaPlayer.seekTo(0L, MediaPlayer.SEEK_CLOSEST);
             startPlayer();
         }
@@ -4233,7 +4301,10 @@ public class MainActivity extends Activity {
         viewer.setFineRotation(displayRotation + frameFineRotation);   // v2.4.4: 90-steps + fine angle dono lagte hain
         if (currentBitmap != null && !currentBitmap.isRecycled()) {
             // Quality Look ON: graded display copy dikhao (original cache/save ke liye).
-            if (frameGradePreset > 0 && shownBitmap != null && !shownBitmap.isRecycled())
+            // v2.8.3 FIX 2: Color Correction (custom) bhi — warna re-enter par
+            // ungraded original dikhta tha (stale frame, Test #6).
+            if ((frameGradePreset > 0 || ColorGrade.customActive())
+                    && shownBitmap != null && !shownBitmap.isRecycled())
                 viewer.setFrame(shownBitmap, false);
             else
                 viewer.setFrame(currentBitmap, false);
@@ -4261,7 +4332,11 @@ public class MainActivity extends Activity {
         GradedVideoView.setLookPreset(0);
         ColorGrade.clearCustom();   // v2.5.12: correction bhi reset
         if (currentBitmap != null) {
-            if (shownBitmap != null && !shownBitmap.isRecycled()) shownBitmap.recycle();
+            // v2.8.2 crash fix: Original look par shownBitmap cache-owned original hai
+            // (neeche setFrame() yahi dikhata hai) — recycle nahi, warna frame gayab +
+            // agle video par cache crash.
+            if (shownBitmap != null && shownBitmap != currentBitmap
+                    && !shownBitmap.isRecycled()) shownBitmap.recycle();
             shownBitmap = null;
         }
         if (viewer != null && currentBitmap != null) viewer.setFrame(currentBitmap, false);
@@ -4567,7 +4642,7 @@ public class MainActivity extends Activity {
     private void scheduleFrameControlsHide() {
         ui.removeCallbacks(frameControlsAutoHide);
         if (mode == MODE_FRAME && frameControlsVisible && !frameRepeatActive)
-            ui.postDelayed(frameControlsAutoHide, 3_000L);   // v2.7.0: 3s auto-hide
+            ui.postDelayed(frameControlsAutoHide, 15_000L);   // v2.7.0: 15s auto-hide
     }
 
     private void resetFrameControlsTimer() {
@@ -4803,7 +4878,11 @@ public class MainActivity extends Activity {
         if (viewer != null && mode == MODE_FRAME) {
             Bitmap shown = (gradedToShow != null && !gradedToShow.isRecycled()) ? gradedToShow : bmp;
             Bitmap oldShown = shownBitmap;
-            shownBitmap = (gradedToShow != null) ? gradedToShow : null;
+            // v2.8.2 crash fix: shownBitmap mein sirf GRADED copy rakho. Original look
+            // mein pehle yahan cache-owned ORIGINAL ka alias (shownBitmap == bmp) ban
+            // jata tha — onVideoOpened / resetFrameToOriginal usay recycle karte the
+            // = LRU corrupt (close() par "sizeOf() is reporting inconsistent results!").
+            shownBitmap = (gradedToShow != null && gradedToShow != bmp) ? gradedToShow : null;
             viewer.setFrame(shown, !firstFrameAfterOpen);
             firstFrameAfterOpen = false;
             // v2.4.4 guard: oldShown cache-owned bhi ho sakta hai (Original-look
